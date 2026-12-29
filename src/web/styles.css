@@ -4920,7 +4920,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-compact { margin-top: 6px; font-size: var(--fs-12); }
 @media (prefers-reduced-motion: no-preference) {
   .chat-compact:enabled:active { transform: scale(.97); }
-  :is(.chat-meter-context, .chat-more-card)[data-state="closed"] { animation: chat-meter-out .12s ease-in both; }
+  :is(.chat-meter-context, .chat-more-card, .chat-rename)[data-state="closed"] { animation: chat-meter-out .12s ease-in both; }
   @keyframes chat-meter-out { to { opacity: 0; transform: translateY(6px) scale(.97); } }
 }
 .chat-meter-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -5289,6 +5289,10 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .chat-sheet .chat-bot-tune { margin-left: 49px; }
 .chat-sheet .chat-bot-tune-row { min-height: 40px; }
 .chat-sheet .chat-bot-foot { padding-bottom: 10px; }
+
+.chat-rename { width: min(400px, calc(100vw - 24px)); gap: 12px; max-height: var(--radix-popover-content-available-height); overflow-y: auto; }
+.chat-rename > strong { font-size: var(--fs-13); font-weight: 600; }
+.chat-rename-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .planner-dialog.chat-space-dialog { width: min(520px, calc(100vw - 32px)); }
 .chat-space-dialog form { display: flex; flex-direction: column; }

@@ -78,15 +78,43 @@ test("채팅 우클릭: 최근 대화·스페이스·봇 목록에서 가리킨 
   await expect(action(page, "이름 바꾸기")).toBeVisible();
   await shot(chat, "chat-context-thread");
   await action(page, "이름 바꾸기").click();
-  const name = page.getByRole("dialog", { name: "채팅 이름 바꾸기" }).getByRole("textbox", { name: "채팅 이름" });
+  const rename = page.getByRole("dialog", { name: "채팅 이름 바꾸기" });
+  const name = rename.getByRole("textbox", { name: "채팅 이름" });
+  await expect(name).toHaveValue("초안 검토");
+  await expect(name).toBeFocused();
+  await shot(chat, "chat-rename");
+  const width = await rename.evaluate(panel => {
+    const style = getComputedStyle(panel);
+    return { inner: panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      input: panel.querySelector("input")!.offsetWidth };
+  });
+  expect(width.input).toBe(width.inner);
+  const row = (await loose.boundingBox())!;
+  await expect.poll(async () => {
+    const box = (await rename.boundingBox())!;
+    return Math.min(Math.abs(box.y - row.y - row.height), Math.abs(row.y - box.y - box.height));
+  }).toBeLessThan(12);
+  await name.fill("취소할 이름");
+  await name.press("Escape");
+  await expect(rename).toBeHidden();
+  await expect(loose).toBeFocused();
+  await loose.press("Shift+F10");
+  await action(page, "이름 바꾸기").click();
   await expect(name).toHaveValue("초안 검토");
   await name.fill("수정본 검토");
   await name.press("Enter");
+  await expect(rename).toBeHidden();
   await expect(loose).toContainText("수정본 검토");
   await expect(recent.filter({ hasText: "수정본 검토" })).toHaveCount(1);
   await expect(title).toHaveText("발표 준비");
-  await right(loose);
-  await action(page, "채팅 열기").click();
+  await shot(chat.locator(".chat-sidebar"), "chat-rename-saved");
+  await right(inSpace);
+  await action(page, "이름 바꾸기").click();
+  await expect(name).toHaveValue("발표 준비");
+  await name.fill("저장하지 않을 이름");
+  await loose.click();
+  await expect(rename).toBeHidden();
+  await expect(inSpace).toContainText("발표 준비");
   await expect(title).toHaveText("수정본 검토");
   await expect(chat.locator(".chat-bubble")).toHaveText("초안 검토");
 

@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Dialog } from "radix-ui";
+import { Popover } from "radix-ui";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import type { MenuEntry } from "../desktop/menu";
@@ -93,27 +93,25 @@ export function useChatSidebarMenu() {
   return { events, popup: <>
     {popup && <ChatContextMenu key={popup.serial} items={entries(popup)} position={popup} anchor={popup.anchor}
       close={() => setPopup((current) => current === popup ? null : current)} />}
-    <Dialog.Root open={action?.mode === "rename" && Boolean(thread)} onOpenChange={(open) => { if (!open && !saving) setAction(null); }}>
-      <Dialog.Portal>
-        <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-        <Dialog.Content className="planner-dialog chat-space-dialog material-menu" aria-describedby={undefined}
-          onCloseAutoFocus={(event) => { event.preventDefault(); restore(); }}>
+    <Popover.Root open={action?.mode === "rename" && Boolean(thread)} onOpenChange={(open) => { if (!open && !saving) setAction(null); }}>
+      <Popover.Anchor virtualRef={anchor} />
+      <Popover.Portal>
+        <Popover.Content asChild className="chat-meter chat-rename material-menu" aria-label="채팅 이름 바꾸기"
+          side="bottom" align="start" sideOffset={6} collisionPadding={12}
+          onCloseAutoFocus={(event) => { event.preventDefault(); if (document.activeElement === document.body) restore(); }}>
           <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-            <div className="planner-dialog-head"><Dialog.Title className="properties-title">채팅 이름 바꾸기</Dialog.Title></div>
-            <div className="chat-space-form planner-prop-card">
-              <input className="chat-space-input" aria-label="채팅 이름" value={title} autoFocus required maxLength={120}
-                onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTitle(event.target.value)} />
-              {error && <p className="chat-space-warn chat-space-error" role="alert">{error}</p>}
-            </div>
-            <div className="planner-dialog-foot">
-              <span className="planner-dialog-spacer" />
-              <Dialog.Close asChild><Button type="button" variant="outline" size="sm" disabled={saving}>취소</Button></Dialog.Close>
+            <strong>채팅 이름 바꾸기</strong>
+            <input className="chat-space-input" aria-label="채팅 이름" value={title} required maxLength={120}
+              onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTitle(event.target.value)} />
+            {error && <p className="chat-space-warn chat-space-error" role="alert">{error}</p>}
+            <div className="chat-rename-actions">
+              <Popover.Close asChild><Button type="button" variant="outline" size="sm" disabled={saving}>취소</Button></Popover.Close>
               <Button type="submit" size="sm" disabled={saving || !title.trim() || offline}>저장</Button>
             </div>
           </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
     <ConfirmDialog open={action?.mode === "remove" && Boolean(thread)} title="이 채팅을 지울까요?" confirmLabel="지우기" confirmDisabled={offline}
       description={<>「{thread?.title}」의 대화 기록을 Relay에서 지웁니다. 되돌릴 수 없으며, 봇 쪽에 남은 채팅은 지워지지 않습니다.</>}
       onConfirm={() => { if (thread) void useChat.getState().remove(thread.id); }} onClose={() => setAction(null)} onCloseFocus={restore} />
