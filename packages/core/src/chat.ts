@@ -63,7 +63,7 @@ export type EarlierNote = Extract<ChatStep, { kind: "note" }> & { index: number 
 
 /**
  * 봇이 답을 만드는 동안 한 일. 답의 마지막 글을 뺀 중간 글(notes)과 도구 호출 수, 방금 쓴 도구, 오류 줄이다.
- * steps는 같은 내용을 일어난 순서대로 늘어놓은 것으로, 화면이 진행 과정을 펼쳐 보일 때 쓴다(옛 기록에는 없다).
+ * steps는 같은 내용을 일어난 순서대로 늘어놓은 것이다(옛 기록에는 없다).
  */
 export type ChatActivity = {
   /** 수락된 실행의 기본 스킬 전달 정보. 지침과 기억 원문은 전송하지 않는다. */
@@ -79,6 +79,8 @@ export type ChatActivity = {
   earlierNotes?: EarlierNote[];
   /** 긴 작업에서 보관 범위 앞쪽으로 밀려난 걸음 수. */
   stepOffset?: number;
+  /** 여러 차례의 답을 합친 본문 중 진행 글로 이미 표시한 앞부분의 길이(문자열 인덱스). */
+  shownReplyChars?: number;
   /** 작업 중 사용자가 보낸 말에만 기록한다. 봇의 답은 한 메시지로 유지한다. */
   steer?: { replyId: string; afterSteps: number };
   /** 다른 실행이 끝나기를 기다리며 줄 서 있다(아직 봇이 시작하지 않았다). */

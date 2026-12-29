@@ -38,6 +38,7 @@ const commands = [
 type Reply = { behavior?: string; message?: string; updatedInput?: { answers?: Record<string, string>; questions?: unknown[] } };
 type Line = { type?: string; request_id?: string; request?: { subtype?: string }; message?: { content?: Array<{ text?: string }> }; response?: { request_id?: string; response?: Reply } };
 const words: string[] = [];
+let followUpHint = "";
 const answers = new Map<string, string>();
 /** 요청마다 받은 답의 수와 첫 답. 진짜 CLI는 첫 답만 쓴다. 답이 두 번 오면 여기 수로 드러난다. */
 const replies = new Map<string, number>();
@@ -60,7 +61,10 @@ if (live) {
       while ((newline = buffer.indexOf("\n")) >= 0) {
         const line = JSON.parse(buffer.slice(0, newline)) as Line;
         buffer = buffer.slice(newline + 1);
-        if (line.type === "user") words.push(line.message?.content?.[0]?.text ?? "");
+        if (line.type === "user") {
+          words.push(line.message?.content?.[0]?.text ?? "");
+          followUpHint = line.message?.content?.[1]?.text ?? "";
+        }
         else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models, commands } } })}\n`);
         else if (line.type === "control_request" && line.request?.subtype === "get_usage") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
           subscription_type: "max", rate_limits_available: true, rate_limits: process.env.FAKE_EMPTY_USAGE ? null : { five_hour: { utilization: 41, resets_at: new Date(Date.now() + 2 * 3_600_000).toISOString() }, seven_day: { utilization: 92, resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() }, seven_day_opus: null } } } })}\n`);
@@ -198,6 +202,10 @@ if (askedOf(said).includes("#longprogress")) {
     emit({ type: "assistant", message: { content: [{ type: "tool_use", id: `t${i}`, name: "Read", input: {} }] } });
     emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `t${i}` }] } });
     if (i === 1500) emit({ type: "assistant", message: { content: [{ type: "text", text: "중간 검토를 마쳤습니다." }] } });
+    if (i === 1650 && words[1]?.includes("시연")) {
+      emit({ type: "result", subtype: "success", result: followUpHint.includes("채팅 본문") ? "시연 페이지는 demo.html입니다." : "추가 질문 안내 누락", session_id: session });
+      emit({ type: "system", subtype: "init", session_id: session });
+    }
   }
   await waitFor(() => words.length > 2);
 }

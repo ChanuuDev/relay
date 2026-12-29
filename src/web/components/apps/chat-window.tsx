@@ -2,7 +2,7 @@ import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, 
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
 import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MessageSquareDot, MonitorOff, PanelLeft, PanelRight, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
-import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
+import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { CHAT_TREE_DRAG, ChatFiles } from "./chat-files";
 import { ChatChanges, ReplyChanges } from "./git-links";
@@ -22,7 +22,7 @@ import { checkNoteLink, openNote } from "../../lib/notes";
 import { markdownExtensions } from "./markdown";
 import { AttachmentChips, fileAttachment, type TreeEntry } from "./chat-attach";
 import type { ChatEditorHandle } from "./chat-editor";
-import { progressSegments, stepRuns, type Segment, type StepRun, type ToolRun } from "../../lib/chat-progress";
+import { chatProgress, progressSegments, stepRuns, type Segment, type StepRun, type ToolRun } from "../../lib/chat-progress";
 import { draftKeyOf, groupThreads, pathsOf, useChat, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
 import { useSpaces, type ChatSpace } from "../../lib/chat-spaces";
 import { canMove, SpaceDialogs, SpaceSection } from "./chat-spaces";
@@ -580,7 +580,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
                   <span className="chat-msg-name">{segment.reply.botName ?? (thread?.spaceId ? "봇" : bot.name)}</span>
                   {segment.reply.engine && <span className="chat-msg-engine">{NATIVE_BOT_ENGINE_LABELS[segment.reply.engine]}</span>}
                 </div>
-                <ActivitySteps steps={segment.steps} from={segment.from} deviceId={segment.reply.deviceId ?? thread?.deviceId} />
+                <ActivitySteps steps={segment.steps} saved={segment.saved} from={segment.from} deviceId={segment.reply.deviceId ?? thread?.deviceId} />
               </div>}
               <MessageView segment={segment} message={message} bot={bot} last={message === last} thread={thread} relayBotId={relayBotId} />
             </Fragment>;
@@ -687,16 +687,24 @@ const toolIcon = (name: string) => TOOL_ICONS.find(([pattern]) => pattern.test(n
 
 const TOOL_STATE: Record<ChatStepState, string> = { running: "실행 중", done: "끝남", failed: "실패" };
 
-/** 진행 과정의 중간 글. 답과 같은 Markdown으로 그린다. */
+function PlainStepNote({ text, deviceId }: { text: string; deviceId?: string }) {
+  const context = useMessageMenu(text, deviceId);
+  return <div className="chat-step-note chat-plain-note" onContextMenu={event => context.openAt(event, event.currentTarget)}>{text}{context.menu}</div>;
+}
+
+/** 긴 대화에서 한 줄짜리 설명마다 편집기를 만들지 않는다. 서식이나 경로가 있으면 답과 같은 Markdown으로 그린다. */
 const StepNote = memo(function StepNote({ text, deviceId }: { text: string; deviceId?: string }) {
+  if (/^\p{L}[\p{L}\p{N} ,.!?·“”‘’()%-]*$/u.test(text) && !text.includes("www.")) return <PlainStepNote text={text} deviceId={deviceId} />;
   return <div className="chat-step-note"><ReplyBody text={text} deviceId={deviceId} /></div>;
 });
 
-/** 펼친 진행 과정: 도구 호출과 중간 글을 일어난 순서대로 보인다. from은 첫 걸음이 처음부터 몇 번째인지다. */
-function ActivitySteps({ steps, from, deviceId }: { steps: readonly ChatStep[]; from: number; deviceId: string | undefined }) {
+/** 도구 호출과 중간 글을 일어난 순서대로 보인다. from은 첫 걸음이 처음부터 몇 번째인지다. */
+function ActivitySteps({ steps, saved, from, deviceId }: { steps: readonly ChatStep[]; saved?: string[]; from: number; deviceId: string | undefined }) {
   const drawn = useRef<StepRun[]>([]);
   const runs = useMemo(() => (drawn.current = stepRuns(steps, from, drawn.current)), [steps, from]);
   return <ol className="chat-steps" aria-label="진행 과정">
+    {saved?.length ? <li className="chat-step">이전 버전에 남은 설명 · 질문과의 순서는 기록되지 않았습니다.</li> : null}
+    {saved?.map((text, i) => <li key={`saved-${i}`} className="chat-step" data-kind="note"><StepNote text={text} deviceId={deviceId} /></li>)}
     {runs.map((run) => run.kind === "tools"
       ? <li key={run.key} className="chat-step" data-kind="tools"><ToolSteps items={run.items} /></li>
       : run.kind === "note"
@@ -735,59 +743,34 @@ function Thinking() {
   return <span>생각 중<span className="chat-typing"><i>.</i><i>.</i><i>.</i></span></span>;
 }
 
-const ACTIVITY_PREF = "relay.chat.activity-open";
-/** 기다리는 동안 진행 과정을 펼쳐 둘지. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 둔다. */
-function readActivityPref(): boolean {
-  try { return localStorage.getItem(ACTIVITY_PREF) !== "0"; } catch { return true; }
-}
-function writeActivityPref(open: boolean) {
-  try { localStorage.setItem(ACTIVITY_PREF, open ? "1" : "0"); } catch { /* 기억하지 못해도 화면은 그대로다. */ }
-}
-
-/**
- * 봇이 답을 만들며 한 일. 기다리는 동안에는 중간 글을 보여 주고 도구만 접어 둔다.
- * 누르면 도구 호출과 중간 글이 순서대로 펼쳐진다. 기다리는 동안 펼친 것은 다음에도 펼쳐 두고, 답이 오면 접는다.
- */
+/** 공개한 글은 답변 본문과 함께 남긴다. 도구 그룹만 개별로 접을 수 있다. */
 function Activity({ message, pending, segment, deviceId }: { message: ChatMessage; pending: boolean; segment?: Segment; deviceId: string | undefined }) {
   const activity = message.activity;
-  const steps = useMemo(() => segment?.steps ?? chatStepsOf(activity), [activity, segment]);
+  const { steps, saved } = useMemo(() => segment ?? chatProgress(activity), [activity, segment]);
   const from = segment?.from ?? activity?.stepOffset ?? 0;
-  const [live, setLive] = useState(readActivityPref);
-  const [after, setAfter] = useState(false);
-  if (!pending && segment) return steps.length ? <div className="chat-activity"><ActivitySteps steps={steps} from={from} deviceId={deviceId} /></div> : null;
-  if (!pending && !(activity && (steps.length > 0 || activity.tools > 0))) return null;
+  if (!pending && !steps.length && !saved && (segment || !activity?.tools)) return null;
 
-  const open = (pending ? live : after) && steps.length > 0;
-  const notes = steps.filter((step) => step.kind === "note");
-  const toggle = () => {
-    if (pending) { setLive(!live); writeActivityPref(!live); } else setAfter(!after);
-  };
   const queued = pending && Boolean(activity?.queued);
-  const rateLimited = pending && Boolean(activity?.rateLimit);
-  const asks = pending ? activity?.asks ?? [] : [];
-  const label = pending
-    ? rateLimited ? "사용량 한도 대기 중 · 자동 재시작 대기" : queued ? "차례를 기다리는 중" : asks.some((ask) => ask.kind === "question") ? "답변을 기다리는 중" : asks.length ? "허락을 기다리는 중" : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : <Thinking />
-    : `진행 과정${activity?.tools ? ` · 도구 ${activity.tools}회` : ""}${notes.length ? ` · 중간 글 ${notes.length}개` : ""}`;
-  const lastNote = pending && !open && !asks.length ? notes[notes.length - 1] : undefined;
-  // 접어 둔 동안에는 지금 하는 일 한 줄을 보인다(실행 중인 명령, 읽는 파일).
-  const lastStep = steps[steps.length - 1];
-  const doing = pending && !open && !asks.length && lastStep?.kind === "tool" && lastStep.state === "running" && lastStep.detail ? lastStep : undefined;
+  const asks = activity?.asks ?? [];
+  const label = activity?.rateLimit ? "사용량 한도 대기 중 · 자동 재시작 대기" : queued ? "차례를 기다리는 중"
+    : asks.some((ask) => ask.kind === "question") ? "답변을 기다리는 중" : asks.length ? "허락을 기다리는 중"
+    : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : <Thinking />;
 
-  return <div className={pending ? "chat-activity chat-pending" : "chat-activity"} data-open={open || undefined} data-queued={queued || undefined}>
-    <button type="button" className="chat-activity-toggle" aria-expanded={steps.length ? open : undefined} disabled={!steps.length}
-      data-tooltip={steps.length ? (open ? "진행 과정 접기" : "진행 과정 펼치기") : undefined} onClick={toggle}>
-      <span className="chat-activity-label">{label}{pending && ` · ${elapsed(message.createdAt)}`}</span>
-      {steps.length > 0 && <ChevronDown className="chat-activity-caret" aria-hidden="true" />}
-    </button>
-    {queued && activity?.waiting ? <p className="chat-pending-note">{activity.waiting}</p> : doing ? <p className="chat-pending-note chat-pending-doing"><b>{doing.name}</b><code>{doing.detail}</code></p>
-      : lastNote?.kind === "note" && <p className="chat-pending-note">{lastNote.text}</p>}
-    {open && activity?.guide && <p className="chat-pending-note">
-      기본 스킬 전달 · {activity.guide.memory
-        ? `봇 기억 ${activity.guide.bot}건 · 프로젝트 ${activity.guide.project}건 · 대화방 ${activity.guide.room}건`
-        : "기억 끔"}
-      {activity.guide.incomplete && " · 일부 기억을 읽지 못했습니다"}
-    </p>}
-    {open && <ActivitySteps steps={steps} from={from} deviceId={deviceId} />}
+  return <div className={pending ? "chat-activity chat-pending" : "chat-activity"} data-queued={queued || undefined}>
+    {(steps.length > 0 || saved) && <ActivitySteps steps={steps} saved={saved} from={from} deviceId={deviceId} />}
+    {pending ? <>
+      <div className="chat-status">
+        <span className="chat-activity-label">{label}</span>
+        <span aria-hidden="true">· {elapsed(message.createdAt)}</span>
+      </div>
+      {queued && activity?.waiting && <p className="chat-pending-note">{activity.waiting}</p>}
+      {activity?.guide && <p className="chat-pending-note">
+        기본 스킬 전달 · {activity.guide.memory
+          ? `봇 기억 ${activity.guide.bot}건 · 프로젝트 ${activity.guide.project}건 · 대화방 ${activity.guide.room}건`
+          : "기억 끔"}
+        {activity.guide.incomplete && " · 일부 기억을 읽지 못했습니다"}
+      </p>}
+    </> : !steps.length && <span>도구 {activity?.tools}회</span>}
   </div>;
 }
 
@@ -1061,7 +1044,7 @@ function UnsureCard({ threadId, text }: { threadId: string; text: string | null 
   </div>;
 }
 
-/** 채팅의 자동 펼침 설정과 무관하게 각 구간을 처음에는 접는다. */
+/** 메신저 대화방에서는 봇별 진행 구간을 따로 펼친다. */
 function RoomActivity({ message, steps, from, pending, history }: { message: ChatMessage; steps: ChatStep[]; from: number; pending: boolean; history: boolean }) {
   const [open, setOpen] = useState(false);
   const activity = message.activity;
@@ -1148,6 +1131,8 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
 
   // 스페이스의 채팅은 답마다 봇이 다를 수 있다. 그때 답한 봇의 이름을 앞에, 에이전트는 그 뒤에 보인다.
   const spoke = message.botName ?? (thread?.spaceId ? "봇" : bot.name);
+  // 복사·인용에는 합친 답을 쓰고 채팅에는 앞에서 읽은 답과 이어지는 부분만 그린다.
+  const answer = message.text.slice(message.activity?.shownReplyChars ?? 0);
   return <article className="chat-msg" data-message-id={message.id} data-role="assistant" data-state={message.state} aria-label={`${spoke}의 답`} aria-busy={pending || undefined}>
     <div className="chat-msg-head"><BotMark id={replyBotId(thread, message)} engine={engine} agent={bot.agent} size={30} /><span className="chat-msg-name">{spoke}</span>
       {engine && <span className="chat-msg-engine">{NATIVE_BOT_ENGINE_LABELS[engine]}</span>}
@@ -1161,7 +1146,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
       {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />
         : <AskCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
     {!pending && <>
-      {message.text ? <ReplyBody text={message.text} deviceId={message.deviceId ?? thread?.deviceId} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
+      {answer ? <ReplyBody text={answer} deviceId={message.deviceId ?? thread?.deviceId} /> : !message.text && message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
       {unsure && threadId ? <UnsureCard threadId={threadId} text={message.error} /> : message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
         {halted ? <CircleStop aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
         <span>{message.error || "답을 받지 못했습니다."}</span>

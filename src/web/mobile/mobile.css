@@ -258,8 +258,8 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .mobile .chat-tips li { min-height: 46px; height: auto; padding: 9px 12px; border-radius: 17px; border: 1px solid var(--m-edge); background: var(--m-glass); box-shadow: inset 0 1px 1px #ffffff35; text-align: left; word-break: keep-all; }
 .mobile .chat-tips li:last-child:nth-child(odd) { grid-column: 1 / -1; justify-content: center; }
 .mobile .chat-tips svg { width: 18px; height: 18px; flex: none; color: var(--m-picked-text); }
-.mobile .chat-steps { border-left: none; padding: 0; margin-left: 0; }
-.mobile .chat-step-note .chat-prose.note-prose { font-size: var(--fs-13); opacity: 1; }
+.mobile .chat-activity[data-open] .chat-steps { border-left: none; padding: 0; margin-left: 0; }
+.mobile .chat-activity[data-open] :is(.chat-plain-note, .chat-step-note .chat-prose.note-prose) { font-size: var(--fs-13); opacity: 1; }
 .mobile :is(.chat-tool-group > summary, .chat-activity-toggle) { background: var(--m-glass); border: 1px solid var(--m-edge); }
 html[data-mobile-shell]:not([data-keyboard]) .mobile .chat-composer { padding-bottom: calc(18px + var(--m-safe-bottom)); }
 .mobile .chat-composer { padding-inline: calc(var(--m-gap) - 6px); }

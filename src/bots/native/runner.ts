@@ -415,9 +415,11 @@ export class BotRunner {
   say(runId: string, text: string, images: readonly string[] = [], said?: string): boolean {
     const run = this.store.run(runId);
     if (!run || !this.store.isLive(run)) return false;
-    const line = images.length && this.settings(run)?.engine === "codex"
+    const engine = this.settings(run)?.engine;
+    const followUp = engine === "claude" && run.kind === "chat" && !run.scope?.room && !(said ?? text).trimStart().startsWith("/");
+    const line = images.length && engine === "codex"
       ? `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] }, images: [...images], parent_tool_use_id: null })}\n`
-      : userLine(text);
+      : userLine(text, followUp);
     const sent = this.tell(runId, line);
     if (sent) this.inventoryChats.get(runId)?.steer(said ?? "");
     return sent;

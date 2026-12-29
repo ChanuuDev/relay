@@ -105,8 +105,11 @@ const GUARDED = ["runs/**", ".claude/**", ".mcp.json"];
 const PLAN_TOOLS = ["EnterPlanMode", "ExitPlanMode"];
 
 /** 표준 입력으로 줄 사용자 말 한 줄(`--input-format stream-json`). */
-export const userLine = (said: string): string =>
-  `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: said }] }, parent_tool_use_id: null })}\n`;
+export function userLine(said: string, followUp = false): string {
+  const content = [{ type: "text", text: said }];
+  if (followUp) content.push({ type: "text", text: "(Relay Chat · 작업 중에 받은 추가 메시지입니다. 질문이 있으면 필요한 확인 직후 결과나 경로를 채팅 본문에 먼저 답하고 남은 작업을 계속하세요. 도구 출력은 사용자에게 답변으로 표시되지 않습니다.)" });
+  return `${JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null })}\n`;
+}
 
 /**
  * 사용자의 말이 아니라 백그라운드 작업의 알림으로 돈 차례의 `result`인가(2.1.354에서 확인).
@@ -218,7 +221,9 @@ export function reduceLine(state: EngineState, line: string): void {
     if (event.subtype === "init") {
       if (progress.finished) {
         // 도는 중에 더한 말로 새 차례가 이어진다. 앞의 답은 남겨 두고 다음 답 앞에 잇는다.
-        if (!progress.failed && progress.reply) progress.answers.push(progress.reply);
+        if (!progress.failed && progress.reply && !isChatNoReply(progress.reply)) {
+          progress.answers.push(progress.reply);
+        }
         Object.assign(progress, { finished: false, failed: false, error: null, reply: "" });
       }
       progress.sessionId = textOf(event.session_id) ?? progress.sessionId;
@@ -228,6 +233,7 @@ export function reduceLine(state: EngineState, line: string): void {
     } else if (event.subtype === "compact_boundary" && isRecord(event.compact_metadata) && event.compact_metadata.trigger === "manual") {
       // 정리만 한 차례는 result에 본문이 없을 수 있다.
       progress.reply = "컨텍스트를 정리했습니다.";
+      pushNote(state, progress.reply, false);
     } else if (event.subtype === "permission_denied") {
       deny(state, textOf(event.tool_use_id), textOf(event.tool_name) ?? "도구", undefined);
     }
@@ -250,7 +256,8 @@ export function reduceLine(state: EngineState, line: string): void {
   if (type === "assistant" || type === "user") {
     if (event.parent_tool_use_id) return;
     const message = isRecord(event.message) ? event.message : {};
-    const content = Array.isArray(message.content) ? message.content : [];
+    const content = Array.isArray(message.content) ? message.content
+      : type === "assistant" && typeof message.content === "string" ? [{ type: "text", text: message.content }] : [];
     if (type === "assistant") {
       // 로그인이나 한도 오류는 CLI가 모델 이름 자리에 `<synthetic>`을 적어 대신 알린다. 모델이 답한 것이 아니다.
       const own = message.model !== "<synthetic>";
@@ -279,6 +286,7 @@ export function reduceLine(state: EngineState, line: string): void {
   }
 
   if (type === "result") {
+    if (event.parent_tool_use_id) return;
     progress.finished = true;
     progress.asks = [];
     progress.failed = event.is_error === true || (typeof event.subtype === "string" && event.subtype !== "success");
@@ -291,6 +299,8 @@ export function reduceLine(state: EngineState, line: string): void {
     noteWindow(state, event.modelUsage);
     const errors = Array.isArray(event.errors) ? event.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
     const result = textOf(event.result)?.trim() ?? "";
+    // 도중에 다음 요청이 들어오면 result 뒤에도 실행이 이어진다. 별도 assistant 글이 없던 답도 그 자리에 남긴다.
+    if (!progress.failed && result && result !== progress.reply && !isChatNoReply(result)) pushNote(state, result);
     if (result) progress.reply = result;
     if (!progress.failed) progress.accepted = true;
     else {

@@ -621,7 +621,8 @@ test("채팅: +에서 블루프린트·Relay 세션·다른 채팅을 골라 붙
   }
 });
 
-test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중간 글을 순서대로 보고, 답이 온 뒤에도 다시 펼쳐 본다", async ({ page }) => {
+test("채팅: 중간 글은 답이 와도 그대로 보이고 도구 묶음만 따로 접는다", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("relay.chat.activity-open", "0"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const bot = await startBot(() => ({ reply: "장표를 만들었습니다.", delay: 3_500 }));
@@ -648,7 +649,8 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     if (last?.role === "assistant") {
       last.deviceId = "pc_source";
       const working = last.state === "working";
-      last.activity = { tools: 5, lastTool: "Write", notes: [], errors: [], steps: (working ? steps : steps.map((step) => (step.state === "running" ? { ...step, state: "done" } : step))).slice(from), ...(from ? { stepOffset: from } : {}) };
+      const notes = from ? ["이전 설명도 남습니다.", steps[3]!.text] : [];
+      last.activity = { tools: 5, lastTool: "Write", notes, errors: [], steps: (working ? steps : steps.map((step) => (step.state === "running" ? { ...step, state: "done" } : step))).slice(from), ...(from ? { stepOffset: from } : {}) };
     }
     const out = { ...response.headers() };
     delete out.etag;
@@ -665,8 +667,9 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
 
     // 중간 글은 처음부터 보이고, 앞뒤의 도구는 따로 펼칠 수 있다.
     const pending = chat.locator(".chat-pending");
-    const live = pending.getByRole("button", { name: /작업 중 · 도구 5회 \(Write\)/ });
-    await expect(live).toHaveAttribute("aria-expanded", "true");
+    await expect(pending.locator(".chat-status")).toContainText("작업 중 · 도구 5회 (Write)");
+    await expect(pending.locator(".chat-activity-toggle, [aria-expanded]")).toHaveCount(0);
+    await expect(pending.locator(".chat-steps")).toHaveCSS("border-left-width", "0px");
     const groups = pending.locator(".chat-tool-group");
     await expect(groups.locator("summary")).toHaveText(["도구 3회", "도구 2회실패 1회"]);
     await expect(pending.locator("strong")).toHaveText("장표 한 장");
@@ -677,14 +680,9 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     await expect(groups.last().locator(".chat-tool").first()).toBeHidden();
     await groups.first().locator("summary").click();
     await expect(pending.locator("strong")).toBeVisible();
-    await live.click();
-    await expect(live).toHaveAttribute("aria-expanded", "false");
-    await expect(pending.locator(".chat-pending-note")).toContainText("요청서를 읽었습니다.");
-    await expect(chat.locator(".chat-steps")).toHaveCount(0);
+    await expect(pending.locator(".chat-step-note")).toHaveCSS("-webkit-line-clamp", "none");
 
-    // 펼치면 일어난 순서대로: 잇단 도구는 한 줄에, 같은 도구는 횟수로, 중간 글은 Markdown으로.
-    await live.click();
-    await expect(live).toHaveAttribute("aria-expanded", "true");
+    // 잇단 도구는 한 줄에, 같은 도구는 횟수로, 중간 글은 Markdown으로.
     const list = chat.getByRole("list", { name: "진행 과정" });
     await expect(list.locator(".chat-step")).toHaveCount(3);
     await expect(list.locator(".chat-step").nth(0).locator(".chat-tool")).toHaveText(["Read", "Bash×2"]);
@@ -694,29 +692,27 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     await expect(list.locator('.chat-tool[data-state="running"]').getByRole("img", { name: "실행 중" })).toBeVisible();
     await expect(pending.locator(".chat-pending-note")).toHaveCount(0);
 
-    // 답이 오면 접히고, 「진행 과정」을 눌러 다시 펼친다. 실행 중이던 도구는 끝난 것으로 보인다.
+    // 답이 와도 본문은 그대로 남고 실행 중이던 도구는 끝난 것으로 보인다.
     await expect(chat.locator('.chat-msg[data-role="assistant"] > .chat-reply .chat-prose')).toHaveText("장표를 만들었습니다.", { timeout: 15_000 });
     await expect(pending).toHaveCount(0);
-    await expect(chat.locator(".chat-steps")).toHaveCount(0);
-    const after = chat.getByRole("button", { name: "진행 과정 · 도구 5회 · 중간 글 1개" });
-    await expect(after).toHaveAttribute("aria-expanded", "false");
-    await after.click();
+    await expect(chat.locator(".chat-activity-toggle")).toHaveCount(0);
+    await expect(list.locator("strong")).toBeVisible();
     await expect(list.getByAltText("중간 캡처")).toHaveJSProperty("naturalWidth", 192);
     await expect(list.locator(".chat-tool")).toHaveText(["Read", "Bash×2", "Grep실패", "Write"]);
     await expect(list.getByRole("img", { name: "실행 중" })).toHaveCount(0);
-    await after.click();
-    await expect(chat.locator(".chat-steps")).toHaveCount(0);
 
-    // 기다리는 동안 펼쳐 두었으면, 다음 답을 기다릴 때도 펼쳐서 보인다.
+    // 다음 답을 기다릴 때도 글이 바로 보인다.
     await input.fill("한 장 더 만들어 주세요");
     await input.press("Enter");
-    await expect(pending.getByRole("button", { name: /작업 중/ })).toHaveAttribute("aria-expanded", "true");
+    await expect(pending.locator("strong")).toBeVisible();
     await expect(pending.getByRole("list", { name: "진행 과정" }).locator(".chat-tool")).toHaveCount(4);
     // 앞 걸음이 보관 범위에서 밀려나도 남은 글은 다시 그리지 않고, 펼쳐 둔 도구 묶음도 펼친 채로 둔다.
     await groups.last().locator("summary").click();
     const note = await pending.locator(".chat-step-note .chat-prose").elementHandle();
     from = 3;
     await expect(groups.locator("summary")).toHaveText(["도구 2회실패 1회"]);
+    await expect(pending.getByText("이전 설명도 남습니다.", { exact: true })).toBeVisible();
+    await expect(pending.locator(".chat-step-note")).toHaveCount(2);
     await expect(groups).toHaveAttribute("open", "");
     expect(await pending.locator(".chat-step-note .chat-prose").evaluate((node, before) => node === before, note)).toBe(true);
     await expect(chat.locator('.chat-msg[data-role="assistant"] > .chat-reply .chat-prose')).toHaveCount(2, { timeout: 15_000 });

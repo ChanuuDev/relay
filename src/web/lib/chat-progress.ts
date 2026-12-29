@@ -1,4 +1,4 @@
-import { chatStepsOf, type ChatMessage, type ChatRoomMessage, type ChatStep, type ChatStepState } from "@relay/core";
+import { chatStepsOf, type ChatActivity, type ChatMessage, type ChatRoomMessage, type ChatStep, type ChatStepState } from "@relay/core";
 
 export type ToolRun = { name: string; count: number; state?: ChatStepState; detail?: string };
 /** 함께 보이는 걸음 묶음. key는 묶음을 처음 그릴 때의 첫 걸음 번호, end는 묶음 다음 걸음의 번호다. */
@@ -29,7 +29,26 @@ export function stepRuns(steps: readonly ChatStep[], from = 0, before: readonly 
 }
 
 /** from은 steps의 첫 걸음이 처음부터 몇 번째인지다. */
-export type Segment = { reply: ChatMessage; steps: ChatStep[]; from: number };
+export type Segment = { reply: ChatMessage; steps: ChatStep[]; from: number; saved?: string[] };
+
+/** 3.34.2 전에는 최근 80걸음과 별도로 중간 글 12개를 더 길게 저장했다. 빠진 글에 임의의 순번을 붙이지 않는다. */
+export function chatProgress(activity: ChatActivity | null | undefined): { steps: ChatStep[]; saved?: string[] } {
+  const steps = chatStepsOf(activity);
+  if (!activity?.steps || !activity.notes.length || activity.earlierNotes) return { steps };
+  let next = activity.notes.length;
+  let restored = steps;
+  // 같은 문장이 반복될 수 있으므로 끝에서부터 한 건씩 맞춘다.
+  for (let i = steps.length - 1; i >= 0 && next; i--) {
+    const step = steps[i]!;
+    if (step.kind !== "note") continue;
+    const text = activity.notes[--next]!;
+    if (step.text === text) continue;
+    if (!step.text.endsWith("…") || Array.from(step.text).length !== 2_000 || !text.startsWith(step.text.slice(0, -1))) return { steps };
+    if (restored === steps) restored = steps.slice();
+    restored[i] = { ...step, text };
+  }
+  return next && activity.stepOffset ? { steps: restored, saved: activity.notes.slice(0, next) } : { steps: restored };
+}
 
 /** 각 추가 메시지 직전에 보일 진행 글과 마지막 답에 남을 걸음. 원본 메시지와 ID는 바꾸지 않는다. */
 export function progressSegments(messages: readonly ChatMessage[]) {
@@ -45,7 +64,7 @@ export function progressSegments(messages: readonly ChatMessage[]) {
     }
     const group = cuts.get(message.id);
     if (!group || message.role !== "assistant") continue;
-    const steps = chatStepsOf(message.activity);
+    const { steps, saved } = chatProgress(message.activity);
     const offset = message.activity?.stepOffset ?? 0;
     const position = (index: number) => steps[index]?.index ?? offset + index;
     let start = 0;
@@ -53,10 +72,10 @@ export function progressSegments(messages: readonly ChatMessage[]) {
       let end = start;
       while (end < steps.length && position(end) < cut.end) end++;
       if (end === start) continue;
-      segments.set(cut.id, { reply: message, steps: steps.slice(start, end), from: position(start) });
+      segments.set(cut.id, { reply: message, steps: steps.slice(start, end), from: position(start), ...(start === 0 && saved ? { saved } : {}) });
       start = end;
     }
-    segments.set(message.id, { reply: message, steps: steps.slice(start), from: position(start) });
+    segments.set(message.id, { reply: message, steps: steps.slice(start), from: position(start), ...(start === 0 && saved ? { saved } : {}) });
   }
   return segments;
 }

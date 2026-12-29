@@ -125,7 +125,17 @@ if (args[0] === "app-server") {
         .map((item: { path: string }) => `[localImage:${item.path}]`);
       said += "\n" + params.input[0].text + (images.length ? " " + images.join(" ") : "");
       emit({ id, result: { turnId } });
-      if (waiting) finish();
+      if (said.includes("#longprogress")) {
+        if (params.input[0].text.includes("첫 결과")) {
+          item({ id: "first-check", type: "agentMessage", text: "첫 파일을 확인했습니다." });
+          item({ id: "check", type: "commandExecution", command: "git diff", exitCode: 0, status: "completed" });
+        } else if (params.input[0].text.includes("계속")) {
+          for (let i = 3; i <= 95; i++) {
+            item({ id: "check-" + i, type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
+            if (i % 6 === 0) item({ id: "note-" + i, type: "agentMessage", text: i + "개를 확인했습니다." });
+          }
+        } else finish();
+      } else if (waiting) finish();
     }
     if (request.method === "skills/list") {
       emit({ id: request.id, result: { data: [{ skills: [

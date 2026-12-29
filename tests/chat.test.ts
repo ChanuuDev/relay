@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  CHAT_FIRST_NOTE, chatPreviewOf, chatStepsOf, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, isChatNoReply,
+  CHAT_FIRST_NOTE, chatPreviewOf, chatStepsOf, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, executionNoteBatch, isChatNoReply,
   parseChatRename, parseChatSend, parseChatStart, parseChatUpload, steerActivity, type ChatMessage, type ChatRoomMessage, type ChatStep,
 } from "@relay/core";
-import { progressSegments, roomTimeline, stepRuns } from "../src/web/lib/chat-progress";
+import { chatProgress, progressSegments, roomTimeline, stepRuns } from "../src/web/lib/chat-progress";
 import { keepRecent } from "../src/web/lib/recent";
 import { ChatStore } from "../src/chat/chat.store";
 import { activityOf, createEngineState, pushNote, pushTool } from "../src/bots/native/progress";
@@ -36,6 +36,16 @@ describe("채팅 코어", () => {
     expect([...parts].map(([id, part]) => [id, part.from, part.steps])).toEqual([
       ["2", 1, [{ kind: "note", text: "둘" }]], ["4", 2, [{ kind: "note", text: "셋" }]], ["answer", 3, [{ kind: "note", text: "넷" }]],
     ]);
+  });
+
+  test("구버전이 최근 목록 밖에 따로 저장한 글은 반복 횟수와 긴 원문을 살리고 질문 시점은 추정하지 않는다", () => {
+    const full = "가".repeat(2_100);
+    const cut = full.slice(0, 1_999) + "…";
+    const steps: ChatStep[] = [{ kind: "note", text: "같은 글" }, { kind: "note", text: cut }];
+    const activity = { tools: 95, notes: ["첫 글", "같은 글", "같은 글", full], errors: [], stepOffset: 19, steps };
+    expect(chatProgress(activity)).toEqual({ saved: ["첫 글", "같은 글"], steps: [steps[0], { kind: "note", text: full }] });
+    expect(steps[1]).toEqual({ kind: "note", text: cut });
+    expect(chatProgress({ ...activity, earlierNotes: [{ index: 0, kind: "note", text: "첫 글" }] }).saved).toBeUndefined();
   });
 
   test("오래된 걸음이 밀려나도 남은 진행 묶음은 같은 묶음으로 알아보고, 앞쪽 도구만 빠진 묶음도 그대로다", () => {
@@ -219,6 +229,30 @@ describe("채팅 저장소", () => {
   let store: ChatStore;
   beforeEach(() => { f = fixture(); clock = 1_000; store = new ChatStore(f.db, () => (clock += 10)); });
   afterEach(() => f.close());
+
+  test("긴 공개 글을 진행 보고 한도 안에서 나눠 보내고 끝난 뒤에도 원문을 유지한다", () => {
+    const state = createEngineState();
+    const { progress } = state;
+    const text = "중간 결과입니다.\n".repeat(100_000) + "확인 완료";
+    pushNote(state, text);
+    pushNote(state, "마무리");
+    Object.assign(progress, { finished: true, reply: "마무리" });
+    const activity = activityOf(progress, { final: true });
+    let confirmed = 0;
+    let received = "";
+    do {
+      const { event, more } = executionNoteBatch({ kind: "progress", activity, model: null }, confirmed);
+      if (event.kind !== "progress") throw new Error("진행 보고 누락");
+      expect(JSON.stringify(event.activity).length).toBeLessThan(1_000_000);
+      const notes = event.activity.earlierNotes ?? [];
+      received += notes.map(note => note.text).join("");
+      confirmed += notes.length;
+      if (!more) break;
+      expect(notes.length).toBeGreaterThan(0);
+    } while (confirmed < (activity.earlierNotes?.length ?? 0));
+    expect(confirmed).toBeGreaterThan(1);
+    expect(received + activity.steps!.map(step => step.kind === "note" ? step.text : "").join("") === text).toBe(true);
+  });
 
   test("긴 실행의 중간 글은 80걸음 경계를 넘어도 추가 입력 사이에 남고 최종 답은 중복되지 않는다", () => {
     const { id } = store.createThread({ adapterId: "native", targetId: "bot", targetName: "봇", title: "장시간 작업" });

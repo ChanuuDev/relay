@@ -112,8 +112,9 @@ test("Relay 봇: 화면에서 봇을 만들어 채팅하고, 걸음과 비용을
   await expect(answer.locator(".chat-stats")).toContainText("fake-model");
   await expect(answer.locator(".chat-stats")).toContainText("추정 $0.01 미만");
 
-  // 진행 과정을 펼치면 걸음마다 무엇을 했는지 보인다.
-  await answer.locator(".chat-activity button").first().click();
+  // 완료 뒤에도 설명은 그대로 남고, 도구 상세만 펼친다.
+  await expect(answer.locator(".chat-activity-toggle")).toHaveCount(0);
+  await expect(answer.locator(".chat-step-note").first()).toBeVisible();
   await expect(answer.locator(".chat-tool-detail").first()).toBeHidden();
   await answer.locator(".chat-tool-group summary").first().click();
   await expect(answer.locator(".chat-tool-detail").first()).toBeVisible();
@@ -143,10 +144,13 @@ test("Relay 봇: 도구 1670회 뒤에도 추가 입력 사이의 중간 글을 
   await send("검토를 시작해 주세요 #longprogress");
   const notes = chat.locator(".chat-step-note");
   await expect(notes).toHaveText(["살펴보겠습니다."]);
-  await send("중간 결과도 알려 주세요");
+  await send("시연 페이지를 알려 주세요");
   await expect(chat.locator(".chat-pending")).toContainText("도구 1670회", { timeout: 30_000 });
-  const expected = ["살펴보겠습니다.", "중간 검토를 마쳤습니다."];
+  const expected = ["살펴보겠습니다.", "중간 검토를 마쳤습니다.", "시연 페이지는 demo.html입니다."];
   await expect(notes).toHaveText(expected);
+  await expect(notes.last()).toBeVisible();
+  await expect(chat.locator(".chat-activity-toggle")).toHaveCount(0);
+  await expect(chat.locator(".chat-pending .chat-tool-group")).toHaveCount(2);
   await shot(chat.locator(".chat-stage"), "long-chat-working");
   await send("검토를 마쳐 주세요");
   const final = chat.locator('.chat-msg[data-role="assistant"] > .chat-reply');
@@ -154,9 +158,41 @@ test("Relay 봇: 도구 1670회 뒤에도 추가 입력 사이의 중간 글을 
   await page.reload();
   await expect(final).toContainText("검토를 마쳐 주세요");
   await expect(notes).toHaveText(expected);
-  await expect(chat.locator('.chat-before-steer + [data-role="user"]')).toContainText(["중간 결과도 알려 주세요", "검토를 마쳐 주세요"]);
+  await expect(final).not.toContainText("시연 페이지는 demo.html입니다.");
+  await expect(chat.locator('.chat-before-steer + [data-role="user"]')).toContainText(["시연 페이지를 알려 주세요", "검토를 마쳐 주세요"]);
   await shot(chat.locator(".chat-stage"), "long-chat-reopened");
   expect(errors).toEqual([]);
+});
+
+test("Codex 도구 95회와 연속 질문 뒤에도 앞의 두 답과 12개를 넘는 설명이 남는다", async ({ page }) => {
+  await ready(page);
+  const { chat, input } = await makeBot(page, dialog => dialog.getByRole("radio", { name: /Codex/ }).click());
+  const send = async (text: string) => { await input.fill(text); await input.press("Enter"); };
+  const notes = chat.locator(".chat-step-note");
+  const expected = ["살펴보겠습니다.", "첫 파일을 확인했습니다."];
+  await send("변경 파일 검토 #longprogress #steer");
+  await expect(notes).toHaveText([expected[0]!]);
+  await send("첫 결과를 알려 주세요");
+  await expect(notes).toHaveText(expected);
+  await send("계속 확인해 주세요");
+  await expect(chat.locator(".chat-status")).toContainText("도구 95회", { timeout: 20_000 });
+  for (let n = 6; n <= 95; n += 6) expected.push(n + "개를 확인했습니다.");
+  const check = async () => {
+    await expect(notes).toHaveText(expected);
+    await expect(chat.locator(".chat-before-steer .chat-step-note").nth(0)).toHaveText(expected[0]!);
+    await expect(chat.locator(".chat-before-steer .chat-step-note").nth(1)).toHaveText(expected[1]!);
+    await expect(chat.locator(".chat-before-steer + [data-role=user]").nth(0)).toContainText("첫 결과를 알려 주세요");
+    await expect(chat.locator(".chat-before-steer + [data-role=user]").nth(1)).toContainText("계속 확인해 주세요");
+  };
+  await check();
+  await page.reload();
+  await check();
+  await notes.first().scrollIntoViewIfNeeded();
+  await shot(chat.locator(".chat-stage"), "codex-history");
+  await send("확인을 마쳐 주세요");
+  await expect(chat.locator('.chat-msg[data-role="assistant"] > .chat-reply')).toContainText("확인을 마쳐 주세요");
+  await page.reload();
+  await check();
 });
 
 test("모바일 인벤토리 질문으로 취소·등록하고 명시한 다음 도구는 바로 위임한다", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { CHAT_ANSWERS, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type EarlierNote, type NativeBotRate } from "@relay/core";
+import { CHAT_ANSWERS, isChatNoReply, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type EarlierNote, type NativeBotRate } from "@relay/core";
 import { ASK_OUTCOMES, type AskOutcome } from "./asks";
 import { denialOf } from "./permissions";
 
@@ -7,12 +7,12 @@ import { denialOf } from "./permissions";
  * 엔진은 줄 하나를 읽어 이 상태를 고치고(`reduce`), 실행기는 이 상태로 화면에 보일 진행과 결과를 만든다.
  */
 
-/** 진행 과정으로 남기는 걸음 수와 글 길이. 화면이 답을 기다리며 1초마다 다시 받는 값이라 크게 두지 않는다. */
+/** 최근 걸음과 옛 화면용 요약의 상한. 공개한 글은 앞쪽 기록으로 옮겨 원문을 유지한다. */
 export const STEPS_KEPT = 80;
 export const NOTES_KEPT = 12;
 export const ERRORS_KEPT = 5;
 export const DENIALS_KEPT = 20;
-export const STEP_TEXT = 2_000;
+const RECENT_NOTE_SIZE = 250_000;
 export const DETAIL_TEXT = 160;
 
 export const clip = (value: string, max: number) => { const chars = Array.from(value); return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value; };
@@ -151,10 +151,18 @@ export function pushStep(state: EngineState, step: ChatStep) {
   }
 }
 
+/** 한 편만으로 진행 보고 한도를 넘는 글도 글자 경계에서 나눠 기존 전송 묶음에 싣는다. */
+function noteParts(text: string): string[] {
+  if (text.length < RECENT_NOTE_SIZE / 6 || JSON.stringify(text).length <= RECENT_NOTE_SIZE) return [text];
+  let cut = Math.floor(text.length / 2);
+  if (/[\uDC00-\uDFFF]/.test(text[cut]!)) cut++;
+  return [...noteParts(text.slice(0, cut)), ...noteParts(text.slice(cut))];
+}
+
 /** 중간에 한 말 하나. own이 false면 에이전트가 쓴 글이 아니라 CLI가 대신 적은 안내다. */
 export function pushNote(state: EngineState, said: string, own = true) {
   if (own) state.progress.accepted = true;
-  pushStep(state, { kind: "note", text: clip(said, STEP_TEXT) });
+  for (const text of noteParts(said)) pushStep(state, { kind: "note", text });
   state.progress.notes.push(clip(said, 4_000));
   // 옛 화면용 목록은 마지막 답을 뺄 자리 하나만 더 둔다.
   if (state.progress.notes.length > NOTES_KEPT + 1) state.progress.notes.shift();
@@ -273,7 +281,8 @@ export function blockedText(state: EngineState): string | null {
 }
 
 /** 끝난 차례의 답. 도는 중에 말을 더해 답이 나뉘었으면 차례로 잇는다. */
-export const replyOf = (progress: EngineProgress): string => [...progress.answers, progress.reply].filter((item) => item.trim()).join("\n\n");
+export const replyOf = (progress: EngineProgress): string => [...progress.answers, progress.reply]
+  .filter(item => item.trim() && !(progress.answers.length && isChatNoReply(item))).join("\n\n");
 
 /** 한도에 걸린 상태인지. `allowed`가 아닌 값은 모두 한도 경고로 본다. */
 export const isRateLimited = (rate: NativeBotRate | null | undefined): boolean => Boolean(rate?.status && rate.status !== "allowed" && rate.status !== "allowed_warning");
@@ -344,23 +353,31 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
   const failed = options.failed ?? (progress.failed || !progress.finished);
   if (options.final) {
     if (!failed && progress.reply) {
-      const last = steps.map((step, index) => ({ step, index }))
-        .filter(({ step }) => step.kind === "note" && (step.text === clip(progress.reply, STEP_TEXT) || progress.reply.startsWith(step.text.replace(/…$/, ""))))
-        .pop();
-      if (last) {
-        steps.splice(last.index, 1);
-        let noteAt = -1;
-        for (let i = notes.length - 1; i >= 0; i -= 1) {
-          const item = notes[i]!;
-          if (item === clip(progress.reply, 4_000) || progress.reply.startsWith(item.replace(/…$/, ""))) { noteAt = i; break; }
-        }
+      // 앞부분이 같은 별도 설명은 남긴다. 최종 답과 내용이 같은 마지막 글만 한 번 뺀다.
+      const parts = noteParts(progress.reply);
+      const at = steps.findLastIndex(step => step.kind === "note") + 1 - parts.length;
+      if (at >= 0 && parts.every((part, i) => {
+        const step = steps[at + i];
+        return step?.kind === "note" && step.text === part;
+      })) {
+        steps.splice(at, parts.length);
+        const noteAt = notes.lastIndexOf(clip(progress.reply, 4_000));
         if (noteAt >= 0) notes = [...notes.slice(0, noteAt), ...notes.slice(noteAt + 1)];
       }
     }
     for (const step of steps) if (step.kind === "tool" && step.state === "running") step.state = failed ? "failed" : "done";
   }
-  const stepOffset = progress.stepOffset + Math.max(0, steps.length - STEPS_KEPT);
-  steps = steps.slice(-STEPS_KEPT);
+  // 긴 글이 연달아 와도 진행 보고 한도를 넘지 않게 앞선 글은 기존 분할 전송 경로로 보낸다.
+  let start = Math.max(0, steps.length - STEPS_KEPT);
+  let size = 0;
+  for (let i = steps.length - 1; i >= start; i--) {
+    const step = steps[i]!;
+    if (step.kind !== "note") continue;
+    size += JSON.stringify(step.text).length;
+    if (size > RECENT_NOTE_SIZE) { start = i + 1; break; }
+  }
+  const stepOffset = progress.stepOffset + start;
+  steps = steps.slice(start);
   // 최근 걸음 안의 글은 원래 걸음으로 한 번만 보낸다. 완료 시 마지막 답을 뺀 뒤 경계를 잰다.
   let earlier = progress.noteSteps.length;
   while (earlier && progress.noteSteps[earlier - 1]!.index >= stepOffset) earlier--;
@@ -376,6 +393,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     steps,
     ...(earlier ? { earlierNotes: progress.noteSteps.slice(0, earlier) } : {}),
     ...(stepOffset ? { stepOffset } : {}),
+    ...(options.final && !failed && progress.answers.length ? { shownReplyChars: progress.answers.join("\n\n").length + (progress.reply && !isChatNoReply(progress.reply) ? 2 : 0) } : {}),
     ...(options.queued ? { queued: true } : {}),
     ...(!options.final && shown(progress.asks).length ? { asks: shown(progress.asks) } : {}),
     ...(progress.denials.length ? { denials: progress.denials.slice(-DENIALS_KEPT) } : {}),

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { NativeBot } from "@relay/core";
+import { chatStepsOf, type NativeBot } from "@relay/core";
 import { claudeCommand, permissionLine, reduceLine, sessionName } from "../src/bots/native/claude.engine";
 import { attachmentRules, botPermissions, rulePath, suggestRule } from "../src/bots/native/permissions";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, replyOf, saysRateLimited, toolDetail } from "../src/bots/native/progress";
@@ -262,15 +262,35 @@ describe("Claude 엔진: 줄 읽기", () => {
     expect(activityOf(state.progress).asks).toBeUndefined();
   });
 
+  test("도구 사이의 긴 공개 설명과 추가 질문 답변은 자르지 않고 도구 출력과 내부 블록은 표시하지 않는다", () => {
+    const state = createEngineState();
+    const line = (value: unknown) => reduceLine(state, JSON.stringify(value));
+    const say = (text: string) => line({ type: "assistant", message: { content: [{ type: "text", text }] } });
+    const details = "검토한 내용입니다.\n".repeat(500) + "시연 파일은 demo.html입니다.";
+    say(details);
+    line({ type: "assistant", message: { content: [{ type: "thinking", thinking: "비공개" }, { type: "tool_use", name: "Read", id: "one", input: {} }] } });
+    line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "one", content: "도구 원문" }] } });
+    line({ type: "assistant", message: { content: "결과 확인" } });
+    line({ type: "result", subtype: "success", parent_tool_use_id: "one", result: "하위 도구 응답" });
+    line({ type: "result", subtype: "success", result: "결과 확인 후 수정했습니다." });
+    const notes = (final: boolean) => chatStepsOf(activityOf(state.progress, { final })).flatMap(step => step.kind === "note" ? [step.text] : []);
+    expect(notes(false).map(text => text.length)).toEqual([details.length, 5, "결과 확인 후 수정했습니다.".length]);
+    expect(notes(true)).toEqual([details, "결과 확인"]);
+  });
+
   test("도는 중에 더한 말로 답이 둘로 나뉘면 이어 붙이고, 차례 수를 더한다", () => {
     const state = createEngineState();
     const line = (value: unknown) => reduceLine(state, JSON.stringify(value));
     line({ type: "system", subtype: "init", session_id: "s" });
     line({ type: "result", subtype: "success", result: "첫 답", num_turns: 2, total_cost_usd: 0.1 });
+    expect(activityOf(state.progress).steps).toEqual([{ kind: "note", text: "첫 답" }]);
     line({ type: "system", subtype: "init", session_id: "s" });
     expect(state.progress.finished).toBe(false);
     line({ type: "result", subtype: "success", result: "둘째 답", num_turns: 1, total_cost_usd: 0.15 });
     expect(replyOf(state.progress)).toBe("첫 답\n\n둘째 답");
+    const done = activityOf(state.progress, { final: true });
+    expect(chatStepsOf(done)).toEqual([{ kind: "note", text: "첫 답" }]);
+    expect(replyOf(state.progress).slice(done.shownReplyChars)).toBe("둘째 답");
     expect(state.progress).toMatchObject({ finished: true, turns: 3, costUsd: 0.15 });
   });
 

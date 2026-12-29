@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.37.2 (2026-12-29)
+
+- 채팅에서 봇이 보낸 설명과 답변이 작업을 마치거나 대화를 다시 열어도 순서대로 보입니다. 전체 접기와 왼쪽 세로줄을 없애고 도구 묶음만 따로 접을 수 있게 했습니다.
+- 긴 설명이 2천 자에서 잘리거나 Claude Code가 작업 도중 보낸 답변이 다음 작업에 가려지는 문제를 고쳤습니다.
+
 ## 3.37.1 (2026-12-29)
 
 - Relay 봇이 시작한 대화와 인벤토리 안내가 개인 Codex·Claude Code·Antigravity 대화 목록에 새로 표시되지 않습니다. 이미 표시된 대화는 그대로 두고, Relay에서 이어갈 때는 전용 사본을 사용합니다.
