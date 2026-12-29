@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { api, useFakeAgents } from "./chat-helpers";
@@ -105,7 +105,7 @@ test.describe("mobile shortcuts", () => {
       const meta = await rows.first().locator(":scope > small").boundingBox();
       expect(meta!.x).toBeCloseTo(title!.x, 0);
       expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
-      await expect(sheet.getByText("보관만")).toBeInViewport({ ratio: 1 });
+      await expect(sheet.getByRole("button", { name: "인벤토리에 복사", exact: true })).toBeInViewport({ ratio: 1 });
       await shot(page, "import-selected-" + width);
     }
     await rows.last().scrollIntoViewIfNeeded();
@@ -159,15 +159,12 @@ test.describe("mobile shortcuts", () => {
     await page.getByRole("combobox", { name: "출처" }).click();
     await page.getByRole("option", { name: "모든 출처" }).click();
     await area.locator("button.iv-row").filter({ hasText: "prettier" }).tap();
-    await area.getByRole("button", { name: "봇에 배정", exact: true }).tap();
-    await page.locator(".iv-modal label").filter({ hasText: bot.name }).tap();
-    await page.locator(".iv-modal").getByText("배정 검토").tap();
-    await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).tap();
+    const toggle = area.getByRole("switch", { name: bot.name + "에서 prettier 사용" });
+    await toggle.check();
     await expect(area.getByRole("button", { name: "삭제", exact: true })).toBeDisabled();
-    await area.getByText("배정 해제", { exact: true }).tap();
-    await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).tap();
+    await toggle.uncheck();
     await area.getByRole("button", { name: "삭제", exact: true }).tap();
-    await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).tap();
+    await page.getByRole("alertdialog").getByRole("button", { name: "삭제" }).tap();
     await expect(area.locator("button.iv-row")).toHaveCount(2);
   });
   test("Inventory from Bots overview", async ({ page }) => {
@@ -182,7 +179,7 @@ test.describe("mobile shortcuts", () => {
 for (const mobile of [false, true])
   test.describe(mobile ? "mobile" : "desktop", () => {
     if (mobile) test.use(phone());
-    test("Inventory import, assignment and reviewed exception", async ({ page }) => {
+    test("Inventory copies, per-bot switches, exceptions and undo", async ({ page }) => {
       page.setDefaultTimeout(8000);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
@@ -195,6 +192,7 @@ for (const mobile of [false, true])
       writeFileSync(path.join(extra, "SKILL.md"), "---\nname: another-tool\ndescription: 시험\n---\n");
       mkdirSync(path.join(home, ".codex"), { recursive: true });
       writeFileSync(path.join(home, ".codex", "config.toml"), '[mcp_servers.docs]\ncommand="node"');
+      const other = (await api(endpoint, { name: "검토 봇", engine: "antigravity", level: "full", projectPaths: [] })).bot;
       const bot = (await api(endpoint, { name: "기획 설계 봇", engine: "codex", level: "full", projectPaths: [] })).bot;
       if (mobile) {
         await page.goto(env.url);
@@ -266,15 +264,40 @@ for (const mobile of [false, true])
       await search.clear();
       await expect(dialog.getByText("1개 선택")).toBeVisible();
       await expect(dialog.locator("label").filter({hasText:"frontend-design"}).getByRole("checkbox")).toBeChecked();
-      await dialog.getByText("보관 후 봇 선택").click();
-      await dialog.getByRole("checkbox", {name:/전체 선택/}).check();
-      await expect(dialog.locator("label").filter({hasText:bot.name}).getByRole("checkbox")).toBeChecked();
-      await dialog.getByText("배정 검토").click();
-      await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).click();
+      await all.check();
+      await dialog.getByRole("button", { name: "인벤토리에 복사", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      rmSync(path.join(home, ".claude", "skills"), { recursive: true });
+      const target = area.getByRole("combobox", { name: "사용할 봇" });
+      const select = async (name: string) => {
+        await target.click();
+        await page.getByRole("option", { name, exact: true }).click();
+      };
       const row = area.locator("button.iv-row").filter({ hasText: "frontend-design" });
-      await expect(row).toContainText("1개");
+      const toggle = area.getByRole("switch", { name: "frontend-design 사용", exact: true });
+      const count = area.locator(".iv-count");
+      const list = () => api(endpoint + "/inventory", { action: "list" });
+      const effective = async (botId: string) => (await api(endpoint + "/inventory", { action: "effective", botId })).rows
+        .find((r: { tool: { name: string } }) => r.tool.name === "frontend-design").status;
+      await select(bot.name);
+      await expect(toggle).not.toBeChecked();
+      expect((await list()).state.rules).toHaveLength(0);
+      await toggle.check();
+      await expect(count).toHaveText("1개 켜짐");
+      expect(await effective(bot.id)).toBe("추가");
+      await select(other.name);
+      await expect(toggle).not.toBeChecked();
+      expect(await effective(other.id)).toBe("미사용");
+      await select(bot.name);
+      await expect(toggle).toBeChecked();
       expect(await area.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
-      await shot(page, mobile ? "inventory-mobile" : "inventory-desktop");
+      await shot(area, mobile ? "inventory-mobile" : "inventory-desktop");
+      if (mobile) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        expect(await area.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThan(2);
+        await expect(toggle).toBeInViewport();
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
       if (!mobile) {
         const win = page.locator('[data-window="inventory"]');
         const width = await win.evaluate(el => el.style.width);
@@ -289,52 +312,104 @@ for (const mobile of [false, true])
         await expect(row).toBeVisible();
       }
       await row.click();
-      for (const [action,state] of [["끄기","꺼짐"],["켜기","켜짐"]] as const) {
-        await area.locator(".iv-control").getByRole("button", {name:action,exact:true}).click();
-        await page.locator(".iv-modal").getByText("변경안 적용", {exact:true}).click();
-        await expect(area.locator(".iv-control")).toContainText(state);
-        const view=await api(endpoint+"/inventory",{action:"effective",botId:bot.id});
-        expect(view.rows.find((r:{tool:{name:string}})=>r.tool.name==="frontend-design").status).toBe(action==="끄기"?"제외":"추가");
-      }
-      await shot(page, mobile ? "inventory-control-mobile" : "inventory-control");
-      await area
-        .locator("aside")
-        .getByRole("button", { name: /기획 설계 봇/ })
-        .click();
-      const settings=page.locator('[data-window="bots"] .inventory');
-      await page.getByRole("combobox", { name: "docs 선택" }).click();
-      await page.getByRole("option", { name: "제외" }).click();
-      if (mobile) await page.route("**/api/v1/bots/native/inventory", (route) => route.abort(), { times: 1 });
-      await settings.getByText("변경 저장").click();
-      if (mobile) {
-        await expect(settings.getByText(/오프라인 초안 1건/)).toBeVisible();
-        const before = await api(endpoint + "/inventory", { action: "list" });
-        expect(before.state.rules).toHaveLength(1);
-        await settings.getByText("다시 검토", { exact: true }).click();
-      }
-      await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).click();
-      await expect(settings.getByRole("status")).toContainText("저장했습니다");
-      const effective = await api(endpoint + "/inventory", { action: "effective", botId: bot.id });
-      expect(effective.rows.some((r: { status: string }) => r.status === "제외")).toBe(true);
-      await shot(page, mobile ? "inventory-tools-mobile" : "inventory-tools");
+      const detail = area.locator("aside");
+      const direct = detail.getByRole("switch", { name: bot.name + "에서 frontend-design 사용" });
+      await direct.uncheck();
+      await expect.poll(() => effective(bot.id)).toBe("미사용");
+      await direct.check();
+      await expect.poll(() => effective(bot.id)).toBe("추가");
+      await shot(detail, mobile ? "inventory-control-mobile" : "inventory-control");
+      await detail.getByRole("button", { name: bot.name, exact: true }).click();
+      const settings = page.locator('[data-window="bots"] .inventory');
+      const switchInSettings = settings.getByRole("switch", { name: "frontend-design 사용", exact: true });
+      await expect(switchInSettings).toBeChecked();
+      await settings.getByText("기본 도구", { exact: true }).click();
+      const docs = settings.locator(".iv-setting").filter({ hasText: "docs" });
+      await docs.getByRole("button", { name: "제외", exact: true }).click();
+      await expect(docs.getByText("제외 취소")).toBeVisible();
+      const view = await api(endpoint + "/inventory", { action: "effective", botId: bot.id });
+      expect(view.rows.some((r: { status: string }) => r.status === "제외")).toBe(true);
+      await shot(settings, mobile ? "inventory-tools-mobile" : "inventory-tools");
       if (!mobile) {
         const cli = spawnSync(binary, ["inventory", "list", "--json", "--data-dir", env.dir], {
-          env: spawnEnv,
-          encoding: "utf8",
-          timeout: 12000,
-          windowsHide: true,
+          env: spawnEnv, encoding: "utf8", timeout: 12000, windowsHide: true,
         });
         expect(cli.status, cli.stderr).toBe(0);
         expect(JSON.parse(cli.stdout).state.rules).toHaveLength(2);
         await settings.getByText("이번 변경 되돌리기").click();
-        await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).click();
-        await expect(settings.getByLabel("docs 선택")).toHaveText("기본 따르기");
+        await page.locator(".iv-modal").getByText("적용하기", { exact: true }).click();
+        await expect(docs.getByText("제외", { exact: true })).toBeVisible();
       }
       expect(errors).toEqual([]);
     });
   });
 
-test("Inventory AI proposal, Chat draft and bot engine switch", async ({ page }) => {
+test("Inventory serves all three tool types after switching engines with the source removed", async ({ page }) => {
+  const home = (spawnEnv as Record<string, string | undefined>).RELAY_USER_HOME!;
+  const folder = path.join(home, ".claude", "skills", "design-guide");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, "SKILL.md"), "---\nname: design-guide\ndescription: 화면 설계 가이드\n---\n");
+  const url = endpoint + "/inventory";
+  const bot = (await api(endpoint, { name: "설계 봇", engine: "codex", level: "full", projectPaths: [] })).bot;
+  const { candidates } = await api(url, { action: "scan", engine: "claude" });
+  const skill = candidates.find((t: { name: string }) => t.name === "design-guide");
+  await api(url, { action: "save", baseRevision: 0, operations: [
+    { op: "import", targetId: skill.id, digest: skill.digest },
+    { op: "manual", kind: "cli", name: "node", value: "node" },
+    { op: "manual", kind: "mcp", name: "docs", value: JSON.stringify({ command: "node", args: ["server.js"] }) },
+  ] });
+  rmSync(folder, { recursive: true });
+  await page.goto(env.url + "/?window=inventory");
+  const area = page.locator('[data-window="inventory"] .inventory.iv-ready');
+  const names = ["design-guide", "docs", "node"];
+  for (const [i, name] of names.entries()) {
+    await area.getByRole("switch", { name: name + " 사용", exact: true }).check();
+    await expect(area.locator(".iv-count")).toHaveText((i + 1) + "개 켜짐");
+  }
+  await area.locator("button.iv-row").filter({ hasText: "design-guide" }).click();
+  await expect(area.getByRole("switch", { name: bot.name + "에서 design-guide 사용" })).toBeChecked();
+  await shot(area, "inventory-mixed");
+  for (const engine of ["codex", "antigravity"]) {
+    const { rows } = await api(url, { action: "effective", botId: bot.id, engine });
+    expect(rows.filter((r: { status: string }) => r.status === "추가").map((r: { tool: { name: string } }) => r.tool.name).sort()).toEqual(names);
+  }
+});
+
+test("Inventory saves the last switch intent, restores after reload and reverts a failed save", async ({ page }) => {
+  const bot = (await api(endpoint, { name: "저장 시험", engine: "codex", level: "full", projectPaths: [] })).bot;
+  const url = endpoint + "/inventory";
+  await api(url, { action: "save", baseRevision: 0, operations: [{ op: "manual", kind: "cli", name: "node", value: "node" }] });
+  await page.goto(env.url + "/?window=inventory");
+  const toggle = page.getByRole("switch", { name: "node 사용", exact: true });
+  const ready = page.locator(".iv-count");
+  await expect(toggle).not.toBeChecked();
+  const gate = Promise.withResolvers<void>();
+  const sent = Promise.withResolvers<void>();
+  let writes = 0;
+  await page.route("**" + url, async route => {
+    if (route.request().postDataJSON().action === "save") {
+      if (++writes === 1) { sent.resolve(); await gate.promise; }
+      if (writes === 4) return route.abort();
+    }
+    return route.continue();
+  });
+  await toggle.check();
+  await sent.promise;
+  await toggle.uncheck();
+  gate.resolve();
+  await expect(ready).toHaveText("0개 켜짐");
+  expect((await api(url, { action: "list" })).state.rules).toEqual([]);
+  await toggle.check();
+  await expect(ready).toHaveText("1개 켜짐");
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(page.locator(".inventory").getByRole("alert")).toContainText("연결");
+  await expect(toggle).toBeChecked();
+  expect((await api(url, { action: "list" })).state.rules[0]).toMatchObject({ botId: bot.id, scope: "all" });
+});
+
+test("Inventory explicit CLI review and bot engine switch", async ({ page }) => {
   page.setDefaultTimeout(9500);
   const bot = (await api(endpoint, { name: "도구 관리 봇", engine: "codex", level: "full", projectPaths: [] })).bot;
   await ready(page);
@@ -373,14 +448,8 @@ test("Inventory AI proposal, Chat draft and bot engine switch", async ({ page })
   await win.locator(".bots-row[data-shelf=skills]").click();
   await win.getByRole("button", { name: /이력.*검토/ }).click();
   await page.locator(".iv-modal").getByRole("button", { name: /AI 제안/ }).click();
-  await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).click();
-  await expect(win.locator("button.iv-row")).toContainText("1개");
-  await win.locator(".titlebar").getByRole("button", { name: "AI로 구성", exact: true }).click();
-  await page.getByRole("combobox", { name: "변경안을 작성할 봇" }).click();
-  await page.getByRole("option", { name: /도구 관리 봇/ }).click();
-  await page.locator(".iv-modal textarea").fill("기획 도구를 검토해 줘");
-  await expect(page.locator(".iv-modal")).not.toContainText("비밀값은 적지 마세요");
-  await page.locator(".iv-modal").getByText("Chat에서 요청 확인").click();
-  const input = page.locator('.window[data-window="chat"] .chat-input');
-  await expect.poll(async () => input.evaluate((e) => e.querySelector("textarea")?.value || e.textContent)).toContain("기획 도구를 검토해 줘");
+  await page.locator(".iv-modal").getByText("적용하기", { exact: true }).click();
+  await expect(win.locator(".iv-count")).toHaveText("1개 켜짐");
+  await expect(win.getByRole("button", { name: "AI로 구성" })).toHaveCount(0);
+  await expect(win.getByRole("combobox", { name: "사용할 봇" })).toContainText(bot.name);
 });

@@ -78,7 +78,7 @@ export const PARITY: Record<LauncherId | "shell", Parity[]> = {
   ],
 
   inventory: [
-    { id: "inventory.manage", name: "Inventory 도구 관리", desktop: "독의 Inventory 창", mobile: "전체 앱 또는 홈 바로가기", needs: "Inventory를 지원하는 연결 PC", ends: "선택한 도구를 검토한 후 PC에 보관한다", proof: { inventory: "변경안 적용" } },
+    { id: "inventory.manage", name: "Inventory 도구 관리", desktop: "독의 Inventory 창", mobile: "전체 앱 또는 홈 바로가기", needs: "Inventory를 지원하는 연결 PC", ends: "선택한 도구를 인벤토리에 복사한다", proof: { inventory: "인벤토리에 복사" } },
   ],
   bots: [
     { id: "bots.open", name: "봇과 스킬 보관함 고르기", desktop: "왼쪽 목록", mobile: "본문의 목록과 왼쪽 패널", needs: "없음", ends: "봇이 없으면 만드는 길을 보이고, 지워진 봇이면 목록으로 돌아간다", call: ["useBotsApp.show", "useBotsApp.guard"], proof: { bots: "스킬 보관함" } },

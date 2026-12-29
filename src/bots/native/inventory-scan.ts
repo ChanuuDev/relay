@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { nativeBotSkillName, type NativeBot, type NativeBotEngine } from "@relay/core";
+import type { NativeBot, NativeBotEngine } from "@relay/core";
 import { RelayError } from "../../errors";
 import { skillHead } from "./commands";
 import { filesIn, listSkills, skillsRoot } from "./skills";
@@ -14,6 +14,8 @@ export type Tool = {
   kind: Kind;
   engine: Origin;
   origin: string;
+  /** Provenance for re-import only. Never used to load the copy. */
+  source?: { id: string; engine: Origin; origin: string; account?: string; project?: string };
   digest: string;
   description: string;
   reason?: string;
@@ -40,20 +42,27 @@ export function refuse(message: string): never {
 }
 const secret =
   /(?:-----BEGIN [\w ]*PRIVATE KEY|(?:sk-|gh[pousr]_|xox[baprs]-)[\w-]{12,}|(?:authorization|password|api[_-]?key|token|secret)\s*["']?\s*[:=]\s*["']?[^\s$<{]{5,}|Bearer\s+[\w.-]{6,})/i;
-const valid = (text: string) => typeof text === "string" && /^[\w][\w.:-]{0,119}$/.test(text) && !secret.test(text);
+const valid = (text: string) => typeof text === "string" && /^[\p{L}\d_][\p{L}\d_.:-]{0,119}$/u.test(text) && !secret.test(text);
+export function skillFolder(name: string) {
+  if (!valid(name) || name.includes(":") || name.endsWith(".") || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name))
+    refuse("스킬 폴더 이름을 확인하세요.");
+  return name;
+}
 const record = (x: unknown): Record<string, unknown> => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
 const summary = (text: string) => (secret.test(text) ? "" : text.replace(/\s+/g, " ").slice(0, 240));
 const link = (file: string) => lstatSync(file).isSymbolicLink();
 export const executable = (name: string) =>
   path.isAbsolute(name) ? (existsSync(name) && lstatSync(name).isFile() ? name : null) : /^[\w.-]+$/.test(name) ? Bun.which(name) : null;
 
-// Return only an opaque local reference for profiles containing credentials or unsupported options.
+// Only copy portable settings. Never persist credentials from a profile.
 export function serverDefinition(raw: unknown): Pick<Definition, "server"> {
   const data = record(raw);
-  if (Object.keys(data).some((k) => !["type", "url", "command", "args", "enabled", "disabled"].includes(k))) return {};
-  if (typeof data.url === "string" && !data.command && !data.args) {
+  if (Object.keys(data).some((k) => !["type", "url", "serverUrl", "command", "args", "enabled", "disabled", "env"].includes(k))) return {};
+  if (data.env != null && JSON.stringify(data.env) !== "{}") return {};
+  const address = data.url ?? data.serverUrl;
+  if (typeof address === "string" && !data.command && !data.args) {
     try {
-      const url = new URL(data.url);
+      const url = new URL(address);
       if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || !/^\/(mcp|sse)?\/?$/.test(url.pathname))
         return {};
       return { server: { type: data.type === "sse" ? "sse" : "http", url: url.href } };
@@ -117,10 +126,11 @@ export function manual(kind: Kind, name: string, value: string): Definition {
   const tool: Tool = { id: hash("manual", kind, name), engine: "pc", origin: "직접 등록", kind, name, digest: hash(value), description: "" };
   if (kind === "skill") {
     if (!path.isAbsolute(value)) refuse("폴더 절대 경로를 입력하세요.");
-    nativeBotSkillName(name);
+    skillFolder(name);
     const content = snapshot(value);
-    if (skillHead(Buffer.from(content["SKILL.md"]!, "base64").toString()).name !== name) refuse("SKILL.md 이름을 확인하세요.");
-    return { tool: { ...tool, digest: hash(content), ...filesOf(content) }, content };
+    const head = skillHead(Buffer.from(content["SKILL.md"]!, "base64").toString());
+    if (head.name && head.name !== name) refuse("SKILL.md 이름을 확인하세요.");
+    return { tool: { ...tool, description: summary(head.description ?? ""), digest: hash(content), ...filesOf(content) }, content };
   }
   if (kind === "cli") {
     const location = executable(value);
@@ -176,8 +186,8 @@ export function discover(env: Environment, engines: Origin[], projects: string[]
             bots,
             digest: hash(data),
             disabled,
-            description: server ? JSON.stringify(server) : "로컬 설정 참조",
-            ...(!server ? { reason: "인증·옵션 검토 필요" } : {}),
+            description: server ? JSON.stringify(server) : "",
+            ...(!server ? { reason: "인증값 또는 지원하지 않는 옵션이 있어 복사할 수 없습니다." } : {}),
           },
         });
       }
@@ -194,10 +204,13 @@ export function discover(env: Environment, engines: Origin[], projects: string[]
         return [];
       }
     }
-    function skills(folder: string, origin: string, project?: string, bots?: Map<string, string[]>) {
+    function skills(folder: string, origin: string, project?: string, bots?: Map<string, string[]>, depth = 0) {
       for (const location of children(folder)) {
         const file = path.join(location, "SKILL.md");
-        if (!existsSync(file)) continue;
+        if (!existsSync(file)) {
+          if (!bots && depth < 2 && path.basename(location) !== "node_modules") skills(location, origin, project, bots, depth + 1);
+          continue;
+        }
         try {
           if (link(file) || lstatSync(file).size > 8_388_608) {
             warn(origin);
@@ -208,14 +221,12 @@ export function discover(env: Environment, engines: Origin[], projects: string[]
             name = head.name ?? path.basename(location);
           if (!valid(name)) continue;
           let content: Definition["content"], reason: string | undefined;
-          const plugin = origin.startsWith("플러그인");
-          if (plugin || origin === "내장") reason = "제공자 전용 · 참조만 가능";
-          else if (capture === true || (capture && capture.has(hash(engine, account, file)))) {
+          if (capture === true || (capture && capture.has(hash(engine, account, file)))) {
             try {
-              nativeBotSkillName(name);
+              skillFolder(name);
               content = snapshot(location);
-            } catch {
-              reason = "파일·이름·민감 정보 검토 필요";
+            } catch (error) {
+              reason = error instanceof RelayError ? error.message : "스킬 파일을 복사할 수 없습니다.";
             }
           }
           found.push({

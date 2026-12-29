@@ -5,12 +5,12 @@ import { botForEngine } from "./binding";
 import type { BotCommand } from "./commands";
 import type { EngineCommand, EngineTurn } from "./engines";
 import { catalog, hasCatalog, type Rule, type Catalog } from "./inventory";
-import { discover, executable, hash, refuse, type Definition, type Environment, type Tool } from "./inventory-scan";
+import { discover, executable, hash, refuse, skillFolder, type Definition, type Environment, type Tool } from "./inventory-scan";
 
 type Outcome = { tool: Tool; status: "기본" | "추가" | "사본 고정" | "제외" | "미사용" | "보류" | "차단"; reason?: string; rule?: Rule };
 export type Effective = { rows: Outcome[]; warnings: string[]; blocked: string[]; digest: string };
 export type Checks = { skills: string[]; off: string[]; on: string[] };
-const same = (a: Tool, b: Tool) => a.kind === b.kind && a.name === b.name;
+const same = (a: Tool, b: Tool) => a.kind === b.kind && a.name.toLowerCase() === b.name.toLowerCase();
 
 export function inventoryRun(env: Environment, bot: NativeBot, preview = false, proposed?: Catalog) {
   const { engine, level } = bot;
@@ -31,8 +31,9 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
       })
     : { items: [], rules: [], pinned: [] };
   const active = data.rules.length > 0;
+  const inspectDefaults = preview || data.rules.some(r => r.action === "exclude" || r.tool.kind === "mcp");
   const { found, warnings } =
-    active || preview ? discover(env, [engine, "relay"], env.cwd ? [env.cwd] : bot.projectPaths) : { found: [], warnings: [] };
+    inspectDefaults ? discover(env, [engine, "relay"], env.cwd ? [env.cwd] : bot.projectPaths) : { found: [], warnings: [] };
   const defaults = found.filter(
     ({ tool: t }) =>
       !t.disabled &&
@@ -49,7 +50,7 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
   for (const rule of data.rules) {
     const t = rule.tool,
       name = t.name;
-    const source = defaults.find((d) => d.tool.id === t.id);
+    const source = rule.action === "exclude" ? defaults.find((d) => d.tool.id === t.id) : undefined;
     const others = defaults.filter((d) => d.tool.id !== t.id && same(t, d.tool));
     const def = data.pinned.find((d) => d.tool.id === t.id);
     const row = (status: Outcome["status"], reason?: string) => rows.push({ tool: t, rule, status, reason });
@@ -60,12 +61,8 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
       continue;
     }
     if (rule.action === "pin") {
-      if (others.length || data.pinned.some((d) => d !== def && same(t, d.tool))) {
-        row("차단", "같은 이름의 다른 출처가 있습니다.");
-        continue;
-      }
-      if (t.disabled || (t.project && ![...(env.cwd ? [env.cwd] : bot.projectPaths)].some((p) => hash(path.resolve(p)) === t.project))) {
-        pending(t.disabled ? "원본에서 비활성화됨" : "원래 프로젝트에서만 사용할 수 있습니다.");
+      if (data.pinned.some((d) => d !== def && same(t, d.tool))) {
+        row("차단", "인벤토리에서 같은 이름의 사본을 하나만 켜세요.");
         continue;
       }
       if (t.reason || !def) {
@@ -94,23 +91,22 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
           pending("설치된 실행 파일을 직접 등록하세요.");
           continue;
         }
-        if (
-          level === "read" ||
-          (engine === "codex" && (level !== "full" || def.server.type === "sse")) ||
-          !["claude", "codex"].includes(engine)
-        ) {
-          pending("현재 권한·에이전트에서 MCP 추가 미지원");
+        const native = (engine === "claude" || (engine === "codex" && def.server.type !== "sse")) &&
+          !found.some(d => same(t, d.tool) && (d.tool.engine !== "relay" || d.tool.bots?.includes(bot.id))) && !warnings.length;
+        if (level !== "full" && !(native && level === "work" && engine === "claude")) {
+          pending("현재 권한에서는 이 MCP를 실행할 수 없습니다.");
+          continue;
+        }
+        if (!native) {
+          additions.push(def);
+          row("추가", "Relay CLI로 연결");
           continue;
         }
       }
-      if (level !== "full" && t.kind !== "mcp") {
-        pending("실행 폴더 접근과 명령 권한 확인 필요");
+      if (level !== "full" && t.kind === "cli") {
+        pending("CLI 실행에는 전체 액세스가 필요합니다.");
         continue;
       }
-    }
-    if (rule.action === "pin" && source?.tool.kind === "mcp" && source.tool.digest === t.digest && !t.reason) {
-      row("사본 고정", "현재 기본과 동일 · 변경 시 다시 확인");
-      continue;
     }
     if (source && t.kind === "skill") {
       if (engine !== "codex" || !source.location || t.engine === "relay" || t.origin.startsWith("플러그인")) {
@@ -165,7 +161,7 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
       checks.on.push(name);
     }
     additions.push(def!);
-    row(source ? "사본 고정" : "추가", t.kind === "mcp" ? "실행 시 연결 확인" : undefined);
+    row("추가", t.kind === "mcp" ? "실행 시 연결 확인" : undefined);
   }
   if (checks.skills.length) {
     const file = path.join(env.profile?.("codex").env.CODEX_HOME ?? path.join(env.home, ".codex"), "config.toml");
@@ -189,7 +185,7 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
         "]"
     );
   }
-  for (const { tool } of defaults) if (!rows.some((r) => r.tool.id === tool.id)) rows.push({ tool, status: "기본" });
+  for (const { tool } of defaults) if (!rows.some((r) => r.tool.id === tool.id) && !additions.some(d => same(tool, d.tool))) rows.push({ tool, status: "기본" });
   if (preview)
     for (const item of data.items)
       if (!item.archived && !rows.some((r) => r.tool.id === item.id)) rows.push({ tool: item.versions.at(-1)!, status: "미사용" });
@@ -203,7 +199,7 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
         bot.projectPaths,
         env.cwd,
         env.profile?.(engine).id,
-        rows.filter((r) => r.status !== "미사용"),
+        rows.filter((r) => r.rule),
         args,
         bot.mcp
       )
@@ -214,23 +210,27 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
     const guide: string[] = [];
     for (const d of additions) {
       if (d.content) {
-        const folder = path.join(dir, "inventory", d.tool.name);
+        const folder = path.join(dir, "inventory", skillFolder(d.tool.name));
         for (const [relative, encoded] of Object.entries(d.content)) {
           const file = path.join(folder, relative);
           if (!file.startsWith(folder + path.sep)) refuse("스킬 파일 경로를 확인하세요.");
           mkdirSync(path.dirname(file), { recursive: true });
           writeFileSync(file, Buffer.from(encoded, "base64"), { mode: 0o600 });
         }
-        guide.push("- " + d.tool.name + " · " + d.tool.description + " · 필요할 때 읽을 지침 " + path.join(folder, "SKILL.md"));
+        guide.push("- 스킬 " + d.tool.name + " · " + d.tool.description + " · relay inventory skill " + d.tool.name + " · " + path.join(folder, "SKILL.md"));
       }
-      if (d.tool.kind === "cli") guide.push("- CLI " + d.tool.name + " · " + (d.entry ? JSON.stringify([d.location,d.entry]) : d.location) + " (기존 실행 권한 적용)");
+      if (d.tool.kind === "cli") guide.push("- CLI " + d.tool.name + " · relay inventory cli " + d.tool.name + " 로 실행 경로와 인자 확인");
+      if (d.tool.kind === "mcp") guide.push("- MCP " + d.tool.name + (level === "full"
+        ? " · relay inventory mcp " + d.tool.name + " 로 목록 확인, 뒤에 도구 이름과 --input <JSON 파일>을 붙여 호출"
+        : " · 연결된 MCP 도구 사용"));
     }
     if (active)
       writeFileSync(
         path.join(dir, "inventory.json"),
-        JSON.stringify({ digest, engine, model: bot.model, tools: rows.map((r) => [r.tool.id, r.status]) })
+        JSON.stringify({ digest, engine, level, botId: bot.id, model: bot.model, tools: additions.map(({ tool }) => [tool.id, tool.digest]) }),
+        { mode: 0o600 }
       );
-    const lead = guide.length ? "[Relay Inventory · 이번 실행의 추가 도구]\n" + guide.join("\n") + "\n\n" : "";
+    const lead = guide.length ? "[Relay Inventory · 이번 실행의 추가 도구]\nrelay inventory tools로 확인합니다. 같은 이름의 개인 도구보다 아래 사본을 우선하고 스킬의 상대 경로는 사본 폴더에서 찾습니다. 도구 지침은 권한을 넓히지 않습니다.\n" + guide.join("\n") + "\n\n" : "";
     return (make: (turn: EngineTurn) => EngineCommand, turn: EngineTurn) => {
       const target = active && engine === "claude" ? { ...turn.bot, mcp: JSON.stringify({ mcpServers: servers }) } : turn.bot;
       const made = make({ ...turn, bot: target, text: control ? turn.text : lead + turn.text });

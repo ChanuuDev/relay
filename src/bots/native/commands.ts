@@ -354,6 +354,10 @@ export class BotCommands {
 const NOTE_HEAD = "[커맨드 — Relay Chat]";
 
 function noteLine(engine: NativeBotEngine, item: BotCommand): string | null {
+  if (item.origin === "Inventory" && item.kind === "skill")
+    return `- /${item.name}: relay inventory skill ${item.name}으로 이번 실행의 사본을 읽고 그 지침대로 합니다.`;
+  if (item.origin === "Inventory" && item.kind === "mcp")
+    return `- /${item.name}: 인벤토리의 ${item.name.slice(4)} MCP 도구를 씁니다. 같은 이름의 개인 설정은 사용하지 않습니다.`;
   if (item.kind === "mcp") { const name = item.name.replace(/^mcp:/, ""); return `- /${item.name}: 「${name}」 MCP 서버의 도구를 써서 합니다.`; }
   if (item.kind === "command" && BARE.has(item.name)) return null;
   if (item.kind === "command" && item.name === GOAL.name) return `- /goal: 이 말에서 /goal 뒤에 적은 것을 목표로 삼습니다. ${engine === "codex" ? "create_goal 도구가 있으면 그것으로 목표를 만들고, " : ""}목표를 이룰 때까지 다음 할 일을 스스로 정해 멈추지 않고 이어서 합니다. 이루었는지 직접 확인한 뒤에만 답을 마치고${engine === "codex" ? "(update_goal 도구가 있으면 목표를 끝냄으로 바꿉니다)" : ""}, 사람의 결정이 꼭 필요할 때만 멈춰 무엇이 필요한지 적습니다.`;
@@ -379,9 +383,10 @@ export function applyChatCommands(engine: NativeBotEngine, composed: string, sai
   if (!used.length) return { text: composed, again: composed };
   if (engine === "codex") {
     let text = said;
-    for (const { start, end, item } of [...used].reverse()) if (item.kind === "skill") text = `${text.slice(0, start)}$${item.name}${text.slice(end)}`;
-    const goal = used.find(({ item }) => item.kind === "command" && item.name === GOAL.name);
-    const whole = `${composed.replace(said, () => text)}${goal ? `\n\n${NOTE_HEAD}\n${noteLine(engine, goal.item)}` : ""}`;
+    for (const { start, end, item } of [...used].reverse()) if (item.kind === "skill" && item.origin !== "Inventory") text = `${text.slice(0, start)}$${item.name}${text.slice(end)}`;
+    const notes = new Set(used.filter(({ item }) => item.origin === "Inventory" || (item.kind === "command" && item.name === GOAL.name))
+      .map(({ item }) => noteLine(engine, item)));
+    const whole = `${composed.replace(said, () => text)}${notes.size ? `\n\n${NOTE_HEAD}\n${[...notes].join("\n")}` : ""}`;
     return { text: whole, again: whole };
   }
   const first = used[0]!;
@@ -391,7 +396,7 @@ export function applyChatCommands(engine: NativeBotEngine, composed: string, sai
   const goal = first.item.kind === "command" && first.item.name === GOAL.name;
   if (heads && goal && engine === "claude" && GOAL_BARE.test(said.slice(first.end).trim())) return { text: said, again: composed, control: true };
   // 목표는 글 전체가 조건이 된다. 너무 길면 CLI가 받지 않으므로 안내로 보낸다. `/goal`을 모르는 에이전트에도 안내로 보낸다.
-  const direct = heads && !(goal && (engine !== "claude" || composed.length > GOAL_LIMIT));
+  const direct = heads && first.item.origin !== "Inventory" && !(goal && (engine !== "claude" || composed.length > GOAL_LIMIT));
   const noted = (list: typeof used) => {
     const lines = [...new Set(list.map(({ item }) => noteLine(engine, item)).filter((line): line is string => line !== null))];
     return lines.length ? `${composed}\n\n${[NOTE_HEAD, ...lines].join("\n")}` : composed;

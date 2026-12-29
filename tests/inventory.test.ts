@@ -2,7 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { NativeBot } from "@relay/core";
+import { parseNativeBotInput, type NativeBot, type NativeBotInput } from "@relay/core";
+import { loadConfig } from "../src/config";
+import { openDatabase } from "../src/db/database";
+import { NativeBotStore } from "../src/bots/native/store";
+import { runDirectory } from "../src/bots/native/runner";
+import { applyChatCommands } from "../src/bots/native/commands";
+import { inventoryTool } from "../src/bots/native/inventory-tools";
 import { discover, manual, type Environment } from "../src/bots/native/inventory-scan";
 import { assignSkills, assignedSkills, writeSkill } from "../src/bots/native/skills";
 
@@ -147,24 +153,153 @@ test("only A loses default MCP and skill; distinct run folders and restored excl
   expect(run().effective.rows.find((r) => r.tool.name === "demo")?.reason).toContain("규칙 유지");
   put(".codex/skills/demo/SKILL.md", skill.replace("draw", "demo"));
   expect(run().effective.rows.find((r) => r.tool.name === "demo")?.status).toBe("제외");
-  expect(previewFor(env, bot, "claude").blocked.length).toBeGreaterThan(0);
+  expect(previewFor(env, bot, "claude").blocked).toEqual([]);
 });
-test("unverified agent exclusions block before execution; optional credentials stay pending", () => {
+test("unverified agent exclusions block before execution; credentials cannot become placeholder imports", () => {
   const def = discover(env, ["antigravity"]).found[0]!;
   const bot = env.bots[0]!;
-  catalog(env, (db) =>
-    db.apply(
-      db.plan(0, [
-        { op: "exclude", botId: a, targetId: def.tool.id },
-        { op: "import", targetId: def.tool.id },
-        { op: "pin", botId: b, targetId: def.tool.id },
-      ]).id
-    )
-  );
+  catalog(env, (db) => {
+    expect(() => db.commit(0, [{ op: "import", targetId: def.tool.id }])).toThrow("인증");
+    expect(db.current().state.items).toEqual([]);
+    db.commit(0, [{ op: "exclude", botId: a, targetId: def.tool.id }]);
+  });
   expect(previewFor(env, bot, "antigravity").blocked[0]).toContain("docs");
   expect(() => inventoryRun(env, { ...bot, engine: "antigravity" }).prepare(env.home)).toThrow();
-  expect(previewFor(env, env.bots[1]!, "claude").rows.some((r) => r.status === "보류")).toBe(true);
 });
+
+test("pre-existing pins keep their stored version and scoped exceptions until directly switched", () => {
+  const source = discover(env, ["claude"], [], true).found[0]!;
+  const bot = env.bots[0]!;
+  const targetId = source.tool.id;
+  catalog(env, db => {
+    // Prior versions stored the scanned definition, including its original path and candidate ID.
+    db.apply(db.plan(0, [{ op: "manual" }, { op: "pin", botId: a, targetId, scope: "codex" }], "owner", source).id);
+    put(".claude/skills/draw/scripts/main.js", "2");
+    db.commit(1, [{ op: "import", targetId }]);
+    expect(db.current().state.items).toHaveLength(1);
+    expect(db.current().state.items[0]?.versions).toHaveLength(2);
+  });
+  const folder = path.join(env.home, "old");
+  inventoryRun(env, bot).prepare(folder);
+  expect(readFileSync(path.join(folder, "inventory/draw/scripts/main.js"), "utf8")).toBe("1");
+  expect(inventoryRun(env, { ...bot, engine: "grok" }).commands([])).toEqual([]);
+  catalog(env, db => db.commit(2, [{ op: "enable", botId: a, targetId }]));
+  const next = path.join(env.home, "next");
+  inventoryRun(env, { ...bot, engine: "grok" }).prepare(next);
+  expect(readFileSync(path.join(next, "inventory/draw/scripts/main.js"), "utf8")).toBe("2");
+  catalog(env, db => {
+    db.commit(3, [{ op: "disable", botId: a, targetId }]);
+    expect(db.current().state.rules).toEqual([]);
+  });
+});
+
+test("copies plugin files, disabled skills and project tools without inheriting source restrictions", () => {
+  const project = path.join(env.home, "sample");
+  const bot = env.bots[0]!;
+  bot.projectPaths = [project];
+  put("sample/.claude/skills/design/paint/SKILL.md", skill.replace("draw", "paint"));
+  put(".claude/plugins/cache/test/images/1/skills/ink/SKILL.md", skill.replace("draw", "ink"));
+  put(".claude/plugins/cache/test/images/1/skills/ink/references/page.md", "reference");
+  put(".codex/skills/brush/SKILL.md", skill.replace("draw", "brush"));
+  put(".codex/config.toml", '[[skills.config]]\nname="brush"\nenabled=false');
+  const scanned = discover(env, ["codex", "claude"], [project], true).found;
+  expect(scanned.find(x => x.tool.name === "brush")?.tool.disabled).toBe(true);
+  const items = catalog(env, db => {
+    db.commit(0, scanned.map(({ tool }) => ({ op: "import", targetId: tool.id, digest: tool.digest })));
+    const { state } = db.current();
+    expect(state.items).toHaveLength(4);
+    for (const item of state.items) {
+      const copy = item.versions[0]!;
+      expect(copy.id).not.toBe(copy.source?.id);
+      expect(copy.disabled || copy.project || copy.bots).toBeUndefined();
+      expect(db.definition(copy).location).toBeUndefined();
+    }
+    return state.items;
+  });
+  for (const dir of [".claude", ".codex", "sample"]) rmSync(path.join(env.home, dir), { recursive: true });
+  bot.projectPaths = [];
+  put(".codex/skills/draw/SKILL.md", skill + "DIFFERENT");
+  env.profile = () => { throw new Error("No source profile during a toggle"); };
+  const toggle = (op: "enable" | "disable") => items.map(({ id }) => ({ op, targetId: id, botId: a }));
+  catalog(env, db => {
+    db.commit(1, toggle("enable"));
+    expect(() => db.commit(1, toggle("disable"))).toThrow("바뀌었습니다");
+    expect(db.list().pending).toEqual([]);
+  });
+  env.profile = () => ({ id: "another-account", env: {} });
+  for (const engine of ["codex", "claude", "antigravity", "grok"] as const) {
+    const run = inventoryRun(env, { ...bot, engine });
+    expect(run.effective.rows.filter(r => r.status === "추가")).toHaveLength(4);
+    const folder = path.join(env.home, engine);
+    run.prepare(folder);
+    expect(readFileSync(path.join(folder, "inventory/draw/SKILL.md"), "utf8")).toBe(skill);
+    expect(readFileSync(path.join(folder, "inventory/ink/references/page.md"), "utf8")).toBe("reference");
+  }
+  expect(inventoryRun(env, env.bots[1]!).commands([])).toEqual([]);
+  catalog(env, db => db.commit(2, toggle("disable")));
+  expect(inventoryRun(env, bot).commands([])).toEqual([]);
+  expect(readFileSync(path.join(env.home, ".codex/skills/draw/SKILL.md"), "utf8")).toBe(skill + "DIFFERENT");
+});
+
+test("turn CLI resolves imported copies and runs a local MCP on a different engine, never another bot's tools", async () => {
+  const dir = path.dirname(env.root);
+  const db = openDatabase(loadConfig(dir));
+  try {
+    const store = new NativeBotStore(db);
+    const bot = store.create(parseNativeBotInput({ name: "test", engine: "antigravity", level: "full" }) as NativeBotInput);
+    const other = store.create(parseNativeBotInput({ name: "other", engine: "codex" }) as NativeBotInput);
+    env.bots = [bot, other];
+    const run = store.createRun({ botId: bot.id, sessionId: "test", resume: false, limitMs: 30_000 });
+    store.claimRun(run.id, Date.now());
+    const folder = runDirectory(env.root, bot.id, run.id);
+    const definitions = discover(env, ["claude", "codex", "pc"], [], true).found.filter(d => ["draw", "docs", "node"].includes(d.tool.name));
+    const imports: Op[] = definitions.flatMap(({ tool }) => [
+      { op: "import", targetId: tool.id }, { op: "enable", targetId: tool.id, botId: bot.id },
+    ]);
+    catalog(env, store => store.commit(0, imports));
+    rmSync(path.join(env.home, ".codex/config.toml"));
+    rmSync(path.join(env.home, ".claude"), { recursive: true });
+    put("server.js", `
+      require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+        const { id, method, params } = JSON.parse(line);
+        if (id === undefined) return;
+        const result = method === "initialize" ? { protocolVersion: params.protocolVersion, serverInfo: {name:"sample", version:"1"}, capabilities: { tools:{} } }
+          : method === "tools/list" ? { tools: [{ name:"echo", inputSchema: { type:"object" } }] }
+          : { content: [{ type:"text", text:params.arguments.text }] };
+        console.log(JSON.stringify({jsonrpc:"2.0", id, result}));
+      });
+    `);
+    const inv = inventoryRun(env, bot);
+    expect(inv.effective.rows.find(r => r.tool.name === "docs")?.reason).toContain("Relay CLI");
+    inv.prepare(folder);
+    for (const engine of ["codex", "claude", "antigravity", "grok"] as const) {
+      const commands = inventoryRun(env, { ...bot, engine }).commands([{ kind: "skill", name: "draw", description: "personal" }]);
+      expect(commands.filter(c => c.name === "draw")).toHaveLength(1);
+      const { text } = applyChatCommands(engine, "/draw", "/draw", commands);
+      expect(text).toContain("relay inventory skill draw");
+      expect(text).not.toContain("$draw");
+    }
+    const cli = (...args: string[]) => {
+      const result = Bun.spawnSync([process.execPath, path.resolve("src/index.ts"), "inventory", ...args, "--json", "--data-dir", dir], {
+        cwd: env.home, env: { ...process.env, RELAY_SKIP_HOOK_INSTALL: "1", RELAY_DATA_DIR: dir, RELAY_BOT_ID: bot.id, RELAY_RUN_ID: run.id, RELAY_USER_HOME: env.home },
+      });
+      if (result.exitCode) throw new Error(result.stderr.toString());
+      return JSON.parse(result.stdout.toString());
+    };
+    expect(cli("tools", "--query", "draw").tools.map((x: { name: string }) => x.name)).toEqual(["draw"]);
+    expect(cli("skill", "draw")).toMatchObject({ text: skill, folder: path.join(folder, "inventory", "draw") });
+    const launch = cli("cli", "node").argv;
+    expect(Bun.spawnSync([...launch, "--version"]).stdout.toString()).toMatch(/^v\d/);
+    expect(cli("mcp", "docs").tools[0].name).toBe("echo");
+    expect(cli("mcp", "docs", "echo", "--input", put("input.json", '{"text":"copied"}')).content[0].text).toBe("copied");
+    await expect(inventoryTool(env, other, folder, { kind: "skill", name: "draw" })).rejects.toThrow("사용할 수 없는");
+    await expect(inventoryTool(env, { ...bot, level: "read" }, folder, { kind: "mcp", name: "docs" })).rejects.toThrow("전체 액세스");
+    catalog(env, store => store.commit(1, [{ op: "disable", targetId: definitions.find(d => d.tool.name === "draw")!.tool.id, botId: bot.id }]));
+    await expect(inventoryTool(env, bot, folder, { kind: "skill", name: "draw" })).rejects.toThrow("사용할 수 없는");
+    store.updateRun(run.id, { state: "done", endedAt: Date.now() });
+    expect(() => cli("tools")).toThrow("FORBIDDEN");
+  } finally { db.close(); }
+}, 45_000);
 
 import { inventoryAction } from "../src/bots/native/inventory-api";
 import { serveNativeBots, type NativeBotApiContext } from "../src/bots/native/api";
@@ -172,6 +307,7 @@ test("bot proposal via CLI service needs owner review via API", async () => {
   const ctx = { adapter: { inventoryEnvironment: () => env } } as unknown as NativeBotApiContext;
   const plan = inventoryAction(ctx, { action: "plan", baseRevision: 0, operations: draw() }, "bot:" + a) as { id: string };
   expect(() => inventoryAction(ctx, { action: "apply", id: plan.id }, "bot:" + a)).toThrow();
+  expect(() => inventoryAction(ctx, { action: "save", baseRevision: 0, operations: draw() }, "bot:" + a)).toThrow("직접");
   expect(() =>
     inventoryAction(
       ctx,

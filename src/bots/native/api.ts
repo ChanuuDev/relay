@@ -216,7 +216,7 @@ export async function serveNativeBots(
     const result = input.action==="external"
       ? await external(context.adapter.inventoryEnvironment(), (input as InventoryRequest & {external: ExternalInput}).external)
       : inventoryAction(context,input);
-    if (input.action === "apply" || (input.action==="external" && "revision" in result)) await context.changed?.();
+    if (input.action === "apply" || input.action === "save" || (input.action==="external" && "revision" in result)) await context.changed?.();
     return { status: 200, body: result };
   }
   if (pathname === `${NATIVE_BOTS_PATH}/engines`) {

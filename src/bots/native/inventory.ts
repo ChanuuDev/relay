@@ -10,7 +10,7 @@ export type Rule = { botId: string; tool: Tool; action: "pin" | "exclude"; scope
 export type Item = { id: string; versions: Tool[]; archived?: boolean };
 export type Catalog = { items: Item[]; rules: Rule[]; groups: { name: string; ids: string[] }[] };
 export type Op = {
-  op: "import" | "pin" | "exclude" | "inherit" | "archive" | "restore" | "delete" | "group" | "bundle" | "manual";
+  op: "import" | "enable" | "disable" | "pin" | "exclude" | "inherit" | "archive" | "restore" | "delete" | "group" | "bundle" | "manual";
   targetId?: string;
   candidateId?: string;
   as?: string;
@@ -59,6 +59,17 @@ const sign = (env: Environment, sources: string[], found: Definition[]) =>
     found.filter((d) => sources.includes(d.tool.id)).map((d) => [d.tool.id, d.tool.digest, d.tool.bots, d.tool.disabled])
   );
 export const keyOf = (tool: Tool) => hash(tool.id, tool.digest);
+function copyOf(def: Definition, items: Item[]): Definition {
+  const { id, engine, origin, project, account, bots: _bots, disabled: _disabled, ...rest } = def.tool;
+  if ((rest.kind === "skill" && !def.content) || (rest.kind === "mcp" && !def.server) || (rest.kind === "cli" && !def.location))
+    refuse(rest.name + " · " + (rest.reason ?? "복사할 내용이 없습니다."));
+  // Older catalogues used the candidate ID as the item ID. Keep their versions and pins together.
+  const itemId = items.some(i => i.id === id) ? id : hash("inventory", id);
+  const tool: Tool = { ...rest, id: itemId, engine: "relay", origin: "인벤토리", source: { id, engine, origin, account, project } };
+  if (tool.kind === "skill") return { tool, content: def.content };
+  if (tool.kind === "mcp") return { tool, server: def.server };
+  return { tool, location: def.location };
+}
 function differences(before: Tool | undefined, after: Tool) {
   if (!before) return "";
   if (after.kind !== "skill") return [before.description, after.description].join(" → ");
@@ -118,10 +129,18 @@ class Inventory {
     const row = this.db.query<{ data: string }, [string]>("SELECT data FROM plans WHERE id=?").get(id);
     return row ? (JSON.parse(row.data) as Plan).next : conflict();
   }
+  private storeCopies(payloads: Definition[]) {
+    for (const def of payloads) this.db.query("INSERT OR IGNORE INTO payloads VALUES (?,?)").run(keyOf(def.tool), JSON.stringify(def));
+  }
+  private append(change: Proposal, next: Catalog): Change {
+    const result = { ...change, revision: change.baseRevision + 1 };
+    this.db.query("INSERT INTO log VALUES (?,?,?,?)").run(result.revision, change.id, JSON.stringify(next), JSON.stringify(result));
+    return result;
+  }
   private save(plan: Omit<Plan, "id" | "at">, payloads: Definition[]) {
     const data: Plan = { ...plan, at: Date.now(), id: hash(plan, Date.now()) };
     this.db.transaction(() => {
-      for (const def of payloads) this.db.query("INSERT OR IGNORE INTO payloads VALUES (?,?)").run(keyOf(def.tool), JSON.stringify(def));
+      this.storeCopies(payloads);
       this.db.query("INSERT INTO plans VALUES (?,?)").run(data.id, JSON.stringify(data));
     })();
     return brief(data);
@@ -137,15 +156,16 @@ class Inventory {
       : undefined;
     return { lines: plan.lines, name };
   }
-  plan(baseRevision: number, ops: Op[], actor = "owner", installed?: Definition, chatRun?: string) {
+  private changes(baseRevision: number, ops: Op[], actor: string, installed?: Definition, chatRun?: string) {
     const { revision, state: next } = this.current();
     if (baseRevision !== revision) conflict();
     if (!Array.isArray(ops) || !ops.length || ops.length > 300) refuse("변경 항목을 1~300개 선택하세요.");
     if (ops.some((o) => !o || typeof o !== "object" || (o.account !== undefined && typeof o.account !== "string")))
       refuse("변경 내용을 확인하세요.");
-    if (chatRun && ops.some(o => o.account !== undefined || !["manual", "import", "pin", "exclude", "inherit", "bundle"].includes(o.op)))
+    if (chatRun && ops.some(o => o.account !== undefined || !["manual", "import", "enable", "disable", "pin", "exclude", "inherit", "bundle"].includes(o.op)))
       refuse("채팅에서는 등록과 배정만 요청할 수 있습니다.");
-    const found = sourcesFor(this.env, ops, new Set(ops.map((o) => o.targetId ?? o.candidateId ?? "")));
+    const capture = new Set(ops.filter(o => o.op === "import" || o.op === "exclude").map(o => o.targetId ?? o.candidateId ?? ""));
+    const found = capture.size ? sourcesFor(this.env, ops, capture) : [];
     const lines: string[] = [],
       sources: string[] = [],
       operations: Op[] = [],
@@ -153,7 +173,11 @@ class Inventory {
     const aliases = new Map<string, string>(),
       edited = new Set<string>();
     const apply = (op: Op, bulk = false) => {
-      const id = op.targetId ?? op.candidateId ?? aliases.get(op.itemRef ?? "") ?? op.itemRef;
+      const ref = op.targetId ?? op.candidateId ?? op.itemRef;
+      // A legacy "exclude" can target the engine's original even after a copy was imported.
+      const lookupCopy = op.op === "pin" || op.op === "enable" || op.op === "disable";
+      const id = op.op === "import" || !ref ? ref : aliases.get(ref) ??
+        (lookupCopy ? next.items.find(i => i.versions.at(-1)?.source?.id === ref)?.id : undefined) ?? ref;
       const item = next.items.find((i) => i.id === id);
       if (op.op === "group" || op.op === "bundle") {
         if (!op.name || !/^[\p{L}\d _-]{1,48}$/u.test(op.name)) refuse("묶음 이름을 확인하세요.");
@@ -162,27 +186,33 @@ class Inventory {
           if (!group) refuse("묶음을 찾지 못했습니다.");
           for (const targetId of group.ids) apply({ op: "pin", botId: op.botId, targetId, scope: op.scope }, true);
         } else {
-          if (!Array.isArray(op.ids) || !op.ids.length || op.ids.some((x) => !next.items.some((i) => i.id === x && !i.archived)))
+          const ids = Array.isArray(op.ids) ? op.ids.map(x => aliases.get(x) ?? x) : [];
+          if (!ids.length || ids.some((x) => !next.items.some((i) => i.id === x && !i.archived)))
             refuse("보관 중인 항목을 골라 주세요.");
-          next.groups = [...next.groups.filter((g) => g !== group), { name: op.name, ids: [...new Set(op.ids)] }];
-          lines.push("묶음 저장 · " + op.name + " · " + op.ids.length + "개");
-          operations.push({ op: op.op, name: op.name, ids: op.ids });
+          next.groups = [...next.groups.filter((g) => g !== group), { name: op.name, ids: [...new Set(ids)] }];
+          lines.push("묶음 저장 · " + op.name + " · " + ids.length + "개");
+          operations.push({ op: op.op, name: op.name, ids });
         }
         return;
       }
       if (op.op === "import" || op.op === "manual") {
         if (op.op === "manual" && actor !== "owner" && !chatRun && !installed) refuse("직접 등록은 사용자만 할 수 있습니다.");
-        const def = op.op === "manual" ? installed ?? manual(op.kind!, op.name!, op.value!) : found.find((d) => d.tool.id === id);
-        if (!def) refuse("출처를 다시 확인하세요.");
-        const t = def.tool;
+        const input = op.op === "manual" ? installed ?? manual(op.kind!, op.name!, op.value!) : found.find((d) => d.tool.id === id);
+        if (!input) refuse("출처를 다시 확인하세요.");
+        const source = input.tool;
         if (
           actor !== "owner" &&
-          t.project &&
-          !this.env.bots.find((b) => b.id === actor.replace(/^bot:/, ""))?.projectPaths.some((p) => hash(path.resolve(p)) === t.project)
+          source.project &&
+          !this.env.bots.find((b) => b.id === actor.replace(/^bot:/, ""))?.projectPaths.some((p) => hash(path.resolve(p)) === source.project)
         )
           refuse("이 봇이 읽을 수 있는 프로젝트만 가져올 수 있습니다.");
-        if (op.digest && op.digest !== t.digest) conflict();
-        if (op.op === "import") sources.push(t.id);
+        if (op.digest && op.digest !== source.digest) conflict();
+        const def = op.op === "import" ? copyOf(input, next.items) : input;
+        const t = def.tool;
+        if (op.op === "import") {
+          sources.push(source.id);
+          aliases.set(source.id, t.id);
+        }
         if (op.as) aliases.set(op.as, t.id);
         const existing = next.items.find((i) => i.id === t.id);
         if (existing?.archived) refuse("먼저 보관을 재개하세요.");
@@ -197,8 +227,8 @@ class Inventory {
         lines.push(
           [
             same ? "변경 없음" : existing ? "새 버전" : collision ? "동명 별도 보관" : "보관",
-            t.engine,
-            t.origin,
+            source.engine,
+            source.origin,
             t.name,
             t.kind,
             t.digest.slice(0, 8),
@@ -210,7 +240,7 @@ class Inventory {
             .filter(Boolean)
             .join(" · ")
         );
-        operations.push({ op: "import", targetId: t.id, digest: t.digest, ...(op.account ? { account: t.account, engine: t.engine } : {}) });
+        operations.push({ op: "import", targetId: t.id, candidateId: source.id, digest: t.digest, ...(op.account ? { account: source.account, engine: source.engine } : {}) });
         return;
       }
       if (op.op === "archive" || op.op === "restore" || op.op === "delete") {
@@ -228,7 +258,26 @@ class Inventory {
         operations.push({ op: op.op, targetId: id });
         return;
       }
-      const bot = this.env.bots.find((b) => b.id === op.botId);
+      const bot = this.env.bots.find((b) => b.id === op.botId) ??
+        (actor === "owner" && op.op === "inherit" && op.botId ? { id: op.botId, name: "삭제된 봇" } : undefined);
+      if (op.op === "enable" || op.op === "disable") {
+        if (!bot || !item) refuse("봇과 인벤토리 도구를 확인하세요.");
+        const tool = op.digest ? item.versions.find(v => v.digest === op.digest) : item.versions.at(-1);
+        if (!tool) refuse("저장된 버전을 확인하세요.");
+        const on = op.op === "enable";
+        if (on && item.archived) refuse("먼저 보관을 재개하세요.");
+        if (on && tool.reason) refuse(tool.reason);
+        const old = next.rules.filter(r => r.botId === bot.id && r.tool.id === item.id);
+        next.rules = next.rules.filter(r => !old.includes(r));
+        if (on) {
+          if (next.rules.some(r => r.botId === bot.id && r.action === "pin" && r.tool.kind === tool.kind && r.tool.name.toLowerCase() === tool.name.toLowerCase()))
+            refuse("이 봇에서 같은 이름으로 켜 둔 다른 사본을 먼저 끄세요.");
+          next.rules.push({ botId: bot.id, scope: "all", tool, action: "pin" });
+        }
+        lines.push([bot.name, tool.name, tool.kind, on ? "켜기" : "끄기", tool.digest.slice(0, 8), on && tool.kind === "mcp" ? tool.description : ""].filter(Boolean).join(" · "));
+        operations.push({ op: op.op, targetId: tool.id, botId: bot.id, digest: tool.digest });
+        return;
+      }
       if (!bot || !id || !["pin", "exclude", "inherit"].includes(op.op)) refuse("대상 봇과 동작을 확인하세요.");
       const scope = op.scope ?? "all";
       if (scope !== "all" && !NATIVE_BOT_ENGINES.includes(scope)) refuse("에이전트를 확인하세요.");
@@ -276,7 +325,21 @@ class Inventory {
       operations.push({ op: op.op, targetId: id, botId: bot.id, scope, digest: tool.digest, required: op.required === true });
     };
     for (const op of ops) apply(op);
+    return { next, lines, operations, sources, found, payloads };
+  }
+  plan(baseRevision: number, ops: Op[], actor = "owner", installed?: Definition, chatRun?: string) {
+    const { next, lines, operations, sources, found, payloads } = this.changes(baseRevision, ops, actor, installed, chatRun);
     return this.save({ baseRevision, next, lines, operations, actor, ...(chatRun ? { chatRun } : {}), sources, check: sign(this.env, sources, found) }, payloads);
+  }
+  /** Capture once before taking the write lock. Direct owner actions never enter the review queue. */
+  commit(baseRevision: number, ops: Op[]) {
+    const { next, lines, operations, payloads } = this.changes(baseRevision, ops, "owner");
+    return this.db.transaction(() => {
+      if (this.current().revision !== baseRevision) conflict();
+      this.storeCopies(payloads);
+      const at = Date.now();
+      return this.append({ id: hash(baseRevision, operations, at), baseRevision, at, actor: "owner", lines, operations }, next);
+    }).immediate();
   }
   rollback(id: string) {
     const { revision } = this.current();
@@ -313,9 +376,7 @@ class Inventory {
     if (sign(this.env, plan.sources, found) !== plan.check) conflict();
     return this.db.transaction(() => {
       if (this.db.query("DELETE FROM plans WHERE id=?").run(id).changes !== 1 || this.current().revision !== plan.baseRevision) conflict();
-      const result = { ...brief(plan), ...(approval ? { approval } : {}), revision: plan.baseRevision + 1 };
-      this.db.query("INSERT INTO log VALUES (?,?,?,?)").run(result.revision, id, JSON.stringify(plan.next), JSON.stringify(result));
-      return result;
+      return this.append({ ...brief(plan), ...(approval ? { approval } : {}) }, plan.next);
     })();
   }
 }

@@ -35,10 +35,9 @@ test("inventory: 홈 고정, 이전 PC 안내와 재연결 후 도구 저장", a
   await expect(dialog.locator(".iv-scroll label").first()).toBeVisible();
   expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
   await dialog.locator(".iv-scroll label").first().tap();
-  await expect(dialog.getByText("보관만")).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("button", { name: "인벤토리에 복사", exact: true })).toBeInViewport({ ratio: 1 });
   await shot(page, "inventory-small");
-  await dialog.getByText("보관만").tap();
-  await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).tap();
+  await dialog.getByRole("button", { name: "인벤토리에 복사", exact: true }).tap();
   await expect(area.getByRole("status")).toContainText("저장했습니다");
 });
 

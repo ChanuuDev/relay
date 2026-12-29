@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Boxes,
   Cable,
-  ChevronRight,
+  Bot,
   Download,
   Ellipsis,
   Layers,
@@ -23,7 +23,6 @@ import {
   Puzzle,
   RefreshCw,
   SearchX,
-  Sparkles,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -35,6 +34,7 @@ import type { InventoryRequest } from "../../../bots/native/inventory-api";
 import { request, errorText, onPc, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { openApp } from "../../lib/app-intent";
+import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Window } from "../desktop/window";
 import { WindowIcons } from "../desktop/window-title-bar";
 import type { ExternalInput, Listing } from "../../../bots/native/inventory-external";
@@ -103,23 +103,22 @@ const kindNames = { skill: "스킬", mcp: "MCP", cli: "CLI" };
 type Data = {
   device?: string;
   deviceKey: string;
-  bots: { id: string; name: string }[];
+  bots: { id: string; name: string; engine: NativeBotEngine }[];
   revision: number;
   state: Catalog;
-  legacy: Tool[];
   pending: Proposal[];
   history: Proposal[];
   warnings: string[];
   projects: { id: string; name: string }[];
   accounts: { engine: NativeBotEngine; active: string; choices: { id: string; label: string }[] }[];
 };
-type Scan = { candidates: Tool[]; warnings: string[]; missing?: string[]; at?: number };
+type Scan = { candidates: Tool[]; warnings: string[]; missing?: string[]; at?: number; accounts?: { id: string; label: string }[] };
 type Draft = { checked: number; revision: number; operations: Op[] };
 function draftFor(data: Data, bot?: NativeBotView) {
   return ["relay.inventory", data.deviceKey, bot?.id ?? "all"].join(".");
 }
 const includes = (t: Tool, text: string) =>
-  [t.name, t.description, t.origin, engineNames[t.engine]].join(" ").toLowerCase().includes(text.trim().toLowerCase());
+  [t.name, t.description, t.origin, (t.source ?? t).origin, engineNames[(t.source ?? t).engine]].join(" ").toLowerCase().includes(text.trim().toLowerCase());
 const effective = (botId: string, engine: NativeBotEngine, pc?: string) => call<Effective>({ action: "effective", botId, engine }, pc);
 
 export async function reviewSwitch(bot: NativeBotView | undefined, from: NativeBotEngine, to: NativeBotEngine, scope: string) {
@@ -183,7 +182,8 @@ function Name({ tool }: { tool: Tool }) {
     </span>
   );
 }
-function Source({ tool: t }: { tool: Tool }) {
+function Source({ tool }: { tool: Tool }) {
+  const t = tool.source ?? tool;
   return (
     <span className="iv-source">
       {t.engine !== "pc" && t.engine !== "relay" && <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[t.engine])} alt="" />}
@@ -210,7 +210,11 @@ function SelectAll({ ids, selected, change }: { ids: string[]; selected: Set<str
   );
 }
 
+// Serialize writes against the catalogue revision and keep the last click for each switch.
 function useLibrary(bot?: NativeBotView) {
+  const queue = useRef(new Map<string, Op>());
+  const draining = useRef(false);
+  const [pending, setPending] = useState(new Map<string, Op>());
   const [data, setData] = useState<Data>(),
     [view, setView] = useState<Effective>(),
     [error, setError] = useState("");
@@ -226,7 +230,7 @@ function useLibrary(bot?: NativeBotView) {
     const id = ++seq.current;
     setLoading(true);
     try {
-      const [result, plan] = await Promise.all([call<Data>({ action: "list" }), bot ? effective(bot.id, bot.engine) : undefined]);
+      const [result, plan] = await Promise.all([call<Data>({ action: "list", copiesOnly: true }), bot ? effective(bot.id, bot.engine) : undefined]);
       if (seq.current === id) {
         setData(result);
         setView(plan);
@@ -257,7 +261,7 @@ function useLibrary(bot?: NativeBotView) {
     return () => window.removeEventListener("online", load);
   }, [bot?.id, bot?.updatedAt]);
   async function work(fn: () => Promise<void>) {
-    if (busy) return;
+    if (busy || draining.current) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -267,6 +271,48 @@ function useLibrary(bot?: NativeBotView) {
       setError(errorText(e));
     } finally {
       setBusy(false);
+    }
+  }
+  const save = (operations: Op[], done?: () => void) => work(async () => {
+    await call({ action: "save", baseRevision: data?.revision, operations });
+    done?.();
+    await load();
+    setNotice("인벤토리에 저장했습니다.");
+  });
+  const key = (botId: string, tool: Tool) => botId + ":" + tool.id;
+  function enabled(botId: string, tool: Tool) {
+    const pendingOp = pending.get(key(botId, tool));
+    if (pendingOp) return pendingOp.op === "enable";
+    const engine = data?.bots.find(b => b.id === botId)?.engine;
+    const matching = data?.state.rules.filter(r => r.botId === botId && r.tool.id === tool.id && (r.scope === "all" || r.scope === engine)) ?? [];
+    return matching.some(r => r.action === "pin") && !matching.some(r => r.action === "exclude");
+  }
+  async function flip(botId: string, tool: Tool, on: boolean) {
+    if (!data || !botId || busy) return;
+    const id = key(botId, tool);
+    const op: Op = { op: on ? "enable" : "disable", botId, targetId: tool.id, digest: tool.digest };
+    queue.current.set(id, op);
+    setPending(previous => new Map(previous).set(id, op));
+    if (draining.current) return;
+    draining.current = true;
+    setNotice("");
+    setError("");
+    let baseRevision = data.revision;
+    try {
+      do {
+        const operations = [...queue.current.values()];
+        queue.current.clear();
+        const saved = await call<{ revision: number }>({ action: "save", baseRevision, operations });
+        baseRevision = saved.revision;
+        if (!queue.current.size) await load();
+      } while (queue.current.size);
+    } catch (e) {
+      await load();
+      setError(errorText(e));
+    } finally {
+      queue.current.clear();
+      draining.current = false;
+      setPending(new Map());
     }
   }
   function clearDraft() {
@@ -340,7 +386,7 @@ function useLibrary(bot?: NativeBotView) {
         )}
         {review && (
           <Overlay
-            title="변경안 검토"
+            title="요청 확인"
             close={() => {
               if (!busy) {
                 setReview(undefined);
@@ -404,11 +450,12 @@ function useLibrary(bot?: NativeBotView) {
                   })
                 }
               >
-                변경안 폐기
+                요청 취소
               </Button>
               {editing ? (
-                <Button size="sm" disabled={busy} onClick={() => plan(editing.filter(Boolean))}>
-                  수정안 다시 검토
+                <Button size="sm" disabled={busy} onClick={() => plan(editing.filter(Boolean).map(op =>
+                  op.op === "import" && op.candidateId ? { ...op, targetId: op.candidateId } : op))}>
+                  선택한 항목 확인
                 </Button>
               ) : (
                 <Button
@@ -424,7 +471,7 @@ function useLibrary(bot?: NativeBotView) {
                     })
                   }
                 >
-                  변경안 적용
+                  적용하기
                 </Button>
               )}
             </footer>
@@ -433,132 +480,87 @@ function useLibrary(bot?: NativeBotView) {
       </>
     );
   }
-  return { data, view, error, busy, loading, panel, load, plan, work, setReview, setError };
+  return { data, view, error, busy: busy || pending.size > 0, saving: busy, loading, panel, load, work, setReview, save, flip, enabled };
+}
+
+type Library = ReturnType<typeof useLibrary>;
+function ToolSwitch({ lib, botId, tool, label }: { lib: Library; botId: string; tool: Tool; label?: string }) {
+  const checked = lib.enabled(botId, tool);
+  const archived = lib.data?.state.items.find(i => i.id === tool.id)?.archived;
+  return (
+    <label className="planner-switch">
+      <input type="checkbox" role="switch" checked={checked} aria-label={label ?? tool.name + " 사용"}
+        disabled={!botId || lib.saving || (!checked && (archived || !!tool.reason))}
+        onChange={(event) => void lib.flip(botId, tool, event.target.checked)} />
+      <span aria-hidden="true" />
+    </label>
+  );
 }
 
 export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?: () => void; legacy: ReactNode }) {
-  const lib = useLibrary(bot),
-    { view, data } = lib;
-  const [filter, setFilter] = useState("전체"),
-    [q, setQ] = useState(""),
-    [edits, setEdits] = useState<Record<string, Op>>({});
+  const lib = useLibrary(bot);
+  const [q, setQ] = useState("");
   const [old, setOld] = useState(false);
-  if (old)
-    return (
-      <>
-        <Button size="sm" variant="outline" className="iv-back" onClick={() => setOld(false)}>
-          ← 이 봇의 도구
-        </Button>
-        {legacy}
-      </>
-    );
-  const rows = view?.rows ?? [],
-    changed = Object.values(edits);
-  const shown = rows.filter(
-    (r) =>
-      includes(r.tool, q) &&
-      (filter === "전체" || (filter === "직접 바꾼 항목" ? r.rule || edits[r.tool.id] : ["보류", "차단"].includes(r.status)))
-  );
+  const [filter, setFilter] = useState("전체");
+  if (old) return <>
+    <Button size="sm" variant="outline" className="iv-back" onClick={() => setOld(false)}>← 이 봇의 도구</Button>
+    {legacy}
+  </>;
+  const rows = lib.view?.rows ?? [];
+  const items = lib.data?.state.items ?? [];
+  const isDefault = filter === "기본 도구";
+  const tools = isDefault
+    ? rows.filter(r => r.status === "기본" || r.rule?.action === "exclude").map(r => r.tool)
+    : items.map(i => i.versions.at(-1)!).filter(t => filter === "전체" || lib.enabled(bot.id, t));
+  const visible = tools.filter(t => includes(t, q));
   return (
     <div className="inventory" id="botset-panel-skills" role="tabpanel" aria-labelledby="botset-tab-skills">
       <header>
         <div>
           <h2>이 봇의 도구</h2>
-          <small>
-            {engineNames[bot.engine]} · {bot.model || "기본 모델"} · {NATIVE_BOT_LEVEL_LABELS[bot.level]} · {data?.device ?? "실행 PC"}
-          </small>
+          <small>{bot.name} · {engineNames[bot.engine]} · {NATIVE_BOT_LEVEL_LABELS[bot.level]} · {lib.data?.device ?? "실행 PC"}</small>
         </div>
-        <Button size="sm" variant="outline" onClick={manage}>
-          <Boxes />
-          Inventory 열기
-        </Button>
+        <Button size="sm" variant="outline" onClick={manage}><Boxes />Inventory 열기</Button>
       </header>
       <nav>
         <div className="planner-segment" role="group" aria-label="도구 상태">
-          {["전체", "직접 바꾼 항목", "확인 필요"].map((x) => (
-            <button type="button" key={x} aria-pressed={filter === x} onClick={() => setFilter(x)}>
-              {x}
-            </button>
+          {["전체", "사용 중", "기본 도구"].map(x => (
+            <button type="button" key={x} aria-pressed={filter === x} onClick={() => setFilter(x)}>{x}</button>
           ))}
         </div>
-        <Input className="material-control" type="search" placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input className="material-control" type="search" placeholder="이름 검색" value={q} onChange={e => setQ(e.target.value)} />
       </nav>
-      {lib.panel(() => setEdits({}))}
+      {lib.panel(() => {})}
       <div className="iv-scroll">
-        {view?.warnings.map((w) => (
-          <p key={w} role="alert">
-            {w}
-          </p>
-        ))}
-        <Button size="sm" variant="outline" onClick={() => setOld(true)}>
-          기존 스킬 배정 관리 ({bot.skills?.length ?? 0})
-        </Button>
-        {view && !shown.length && <p>표시할 도구가 없습니다.</p>}
-        {!view && lib.loading && <LoadingStatus>도구 확인 중…</LoadingStatus>}
-        {shown.map(({ tool: t, rule, status, reason }) => {
-          const item = data?.state.items.find((i) => i.id === t.id);
-          const value = edits[t.id]?.op ?? rule?.action ?? "inherit";
+        {isDefault && lib.view?.warnings.map(w => <p key={w} role="alert">{w}</p>)}
+        <small>{isDefault ? "에이전트가 제공하는 기본 도구입니다. 제외하면 이 봇의 실행에만 적용됩니다." : "켜 둔 인벤토리 사본은 다음 실행부터 에이전트를 바꿔도 사용할 수 있습니다."}</small>
+        {lib.view && !visible.length && <p>{!items.length && !isDefault ? "인벤토리에서 도구를 먼저 가져오세요." : "표시할 도구가 없습니다."}</p>}
+        {!lib.view && lib.loading && <LoadingStatus>도구 확인 중…</LoadingStatus>}
+        {visible.map(t => {
+          const row = rows.find(r => r.tool.id === t.id);
+          const excluded = row?.rule?.action === "exclude";
           return (
-            <div className="iv-row iv-rule" key={t.id}>
+            <div className="iv-setting" key={t.id}>
               <Name tool={t} />
-              <Source tool={t} />
-              <OptionSelect
-                label={t.name + " 선택"}
-                value={value}
-                onChange={(choice) => {
-                  const op = choice as Op["op"],
-                    next = { ...edits };
-                  if (op === (rule?.action ?? "inherit")) delete next[t.id];
-                  else next[t.id] = { op, botId: bot.id, targetId: t.id, scope: rule?.scope ?? "all" };
-                  setEdits(next);
-                }}
-                options={[
-                  { value: "inherit", label: "기본 따르기" },
-                  {
-                    value: "pin",
-                    disabled: item?.archived,
-                    label: !item ? "보관 후 고정" : status === "기본" || status === "사본 고정" ? "사본 고정" : "추가",
-                  },
-                  { value: "exclude", label: "제외" },
-                ]}
-                className={value === "exclude" ? "text-destructive" : undefined}
-              />
-              <span data-state={status}>
-                {edits[t.id] ? "변경 예정" : status}
-                <small>{reason}</small>
-              </span>
+              <small>{row?.reason || t.reason || (isDefault ? row?.status : t.description)}</small>
+              {isDefault ? (
+                <Button size="sm" variant="outline" disabled={lib.busy}
+                  onClick={() => lib.save([{ op: excluded ? "inherit" : "exclude", targetId: t.id, scope: row?.rule?.scope ?? bot.engine, botId: bot.id }])}>
+                  {excluded ? "제외 취소" : "제외"}
+                </Button>
+              ) : <ToolSwitch lib={lib} botId={bot.id} tool={t} />}
             </div>
           );
         })}
       </div>
       <footer>
-        <small>
-          {["기본", "추가", "사본 고정", "제외", "보류", "차단"]
-            .map((x) => x + " " + rows.filter((r) => r.status === x).length)
-            .join(" · ")}
-        </small>
-        <Button size="sm" variant="outline" disabled={!changed.length} onClick={() => setEdits({})}>
-          되돌리기
-        </Button>
-        <Button
-          size="sm"
-          disabled={!changed.length || lib.busy}
-          onClick={() =>
-            lib.plan(
-              changed.flatMap((op) =>
-                op.op === "pin" && !data?.state.items.some((i) => i.id === op.targetId)
-                  ? [{ op: "import" as const, targetId: op.targetId }, op]
-                  : [op]
-              )
-            )
-          }
-        >
-          변경 저장
-        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOld(true)}>기존 스킬 배정 관리 ({bot.skills?.length ?? 0})</Button>
+        <small role="status">{lib.busy ? "저장 중…" : "사용 중 " + items.filter(i => lib.enabled(bot.id, i.versions.at(-1)!)).length + "개"}</small>
       </footer>
     </div>
   );
 }
+
 function Install({ data, close, done }: { data: Data; close: () => void; done: () => Promise<void> }) {
   const [kind, setKind] = useState<Kind>("skill"),
     [query, setQuery] = useState(""),
@@ -689,19 +691,33 @@ function Install({ data, close, done }: { data: Data; close: () => void; done: (
 
 export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" | "inventory"; edit: (name?: string) => void }) {
   const lib = useLibrary(),
-    { data } = lib,
-    bots = useNativeBots((s) => s.items);
+    { data } = lib;
+  const bots = data?.bots ?? [];
+  const [target, setTarget] = useState("");
+  const [removing, setRemoving] = useState<Tool>();
+  const bot = bots.find(b => b.id === target) ?? bots[0];
+  const [outcomes, setOutcomes] = useState<Effective["rows"]>([]);
+  useEffect(() => {
+    let live = true;
+    setOutcomes([]);
+    if (bot && data?.state.rules.some(r => r.botId === bot.id)) {
+      call<Effective>({ action: "effective", botId: bot.id, copiesOnly: true }).then(v => {
+        if (live) setOutcomes(v.rows.filter(r => r.rule));
+      }).catch(e => {
+        if (live) setOutcomes(data.state.rules.filter(r => r.botId === bot.id).map(r => ({ tool: r.tool, status: "보류", reason: errorText(e) })));
+      });
+    }
+    return () => { live = false; };
+  }, [bot?.id, bot?.engine, data]);
   const mobile = useMobileApp();
-  const [mode, setMode] = useState<"도구 관리" | "가져오기" | "봇에 배정" | "AI로 구성" | "변경 이력" | "묶음 관리">();
+  const [mode, setMode] = useState<"도구 관리" | "가져오기" | "여러 봇에서 켜기" | "변경 이력" | "묶음 관리">();
   const [install, setInstall] = useState(false);
   const [kind, setKind] = useState<Kind | "">(""),
     [q, setQ] = useState(""),
     [source, setSource] = useState(""),
     [selected, setSelected] = useState(""),
     [version, setVersion] = useState("");
-  const [targets, setTargets] = useState<string[]>([]),
-    [required, setRequired] = useState(false),
-    [scope, setScope] = useState<"all" | NativeBotEngine>("all");
+  const [targets, setTargets] = useState<string[]>([]);
   const [engine, setEngine] = useState<Origin>("codex"),
     [project, setProject] = useState(""),
     [account, setAccount] = useState("");
@@ -711,9 +727,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
   const [manual, setManual] = useState<Kind | "">(""),
     [name, setName] = useState(""),
     [value, setValue] = useState("");
-  const [assistant, setAssistant] = useState(""),
-    [prompt, setPrompt] = useState(""),
-    [group, setGroup] = useState("");
+  const [group, setGroup] = useState("");
   const trigger = useRef<HTMLButtonElement | null>(null);
   const close = () => {
     setMode(undefined);
@@ -721,8 +735,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
     setGroup("");
     setValue("");
     setName("");
-    setRequired(false);
-    setScope("all");
+    setPicked([]);
   };
   useEffect(() => {
     if (mode !== "가져오기" || manual) return;
@@ -743,9 +756,9 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
     ? <InventoryLoading label="도구 목록 불러오는 중…" />
     : <div className="inventory">{lib.panel(close)}</div>;
   const { items, rules, groups } = data.state;
-  const tools = [...items.map((i) => i.versions.at(-1)!), ...data.legacy.filter((t) => !items.some((i) => i.id === t.id))];
+  const tools = items.map(i => i.versions.at(-1)!);
   const filtered = tools.filter(
-    (t) => (!kind || kind === t.kind) && (!source || source === t.engine || t.origin.startsWith(source + " ·")) && includes(t, q)
+    (t) => (!kind || kind === t.kind) && (!source || source === (t.source ?? t).engine || t.origin.startsWith(source + " ·")) && includes(t, q)
   );
   const itemFor = (id: string) => items.find((i) => i.id === id);
   const current = filtered.find((t) => t.id === selected),
@@ -753,18 +766,19 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
     item = detail && itemFor(detail.id);
   const tool = item?.versions.find((v) => v.digest === version) ?? detail;
   const assigned = (t: Tool) => rules.filter((r) => r.tool.id === t.id);
-  const users = (t: Tool) => bots.filter((b) => t.bots?.includes(b.id) || assigned(t).some((r) => r.botId === b.id && r.action === "pin"));
+  const users = (t: Tool) => bots.filter(b => lib.enabled(b.id, t));
+  const issue = (t: Tool) => outcomes.find(r => r.tool.id === t.id && ["보류", "차단"].includes(r.status));
   const state = (t: Tool) =>
-    itemFor(t.id)?.archived
-      ? "보관 중지"
-      : t.reason
-      ? "검토 필요"
-      : t.kind === "mcp"
-      ? "연결 확인"
-      : t.engine === "relay"
-      ? "기존 설정"
-      : "보관됨";
-  const profile = data.accounts.find((a) => a.engine === engine);
+    itemFor(t.id)?.archived ? "보관 중지" : t.reason ? "확인 필요" : issue(t)?.status ?? (bot && lib.enabled(bot.id, t) ? "사용 중" : "꺼짐");
+  const saved = () => {
+    close();
+    setVersion("");
+    setSelected("");
+    setKind("");
+    setSource("");
+    setQ("");
+  };
+  const accounts = scan?.accounts ?? data.accounts.find(a => a.engine === engine)?.choices ?? [];
   const closeDetail = () => {
     setSelected("");
     setVersion("");
@@ -784,6 +798,8 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
     setManual("");
   };
   const visible = scan?.candidates.filter((t) => includes(t, search)) ?? [];
+  const knownItem = (t: Tool) => items.find(i => i.id === t.id || i.versions.some(v => v.source?.id === t.id));
+  const canCopy = (t: Tool) => !(t.reason && !t.files) && !knownItem(t)?.archived && !knownItem(t)?.versions.some(v => v.digest === t.digest);
   const available = items.filter((i) => !i.archived).map((i) => i.versions.at(-1)!);
   const selectedIds = new Set(picked.map((t) => t.id));
   const selectTools = (list: Tool[]) => {
@@ -798,38 +814,20 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
     );
   };
   const toggle = (t: Tool) => setPicked((all) => (all.some((x) => x.id === t.id) ? all.filter((x) => x.id !== t.id) : [...all, t]));
-  const send = () => {
-    const bot = bots.find((b) => b.id === assistant);
-    if (!bot) return;
-    void openApp("chat", {
-      bot: bot.id, name: bot.name, agent: engineNames[bot.engine],
-      request: "인벤토리에 " + prompt.trim()
-    });
-    close();
-  };
-  const submitImport = (assign: boolean) => {
-    const ops: Op[] = picked.map((t) => ({ op: "import", targetId: t.id, digest: t.digest, account: t.account, engine: t.engine }));
-    if (assign) {
-      setMode("봇에 배정");
-      return;
-    }
-    void lib.plan(ops);
+  const submitImport = () => {
+    const ops: Op[] = picked.map(t => ({ op: "import", targetId: t.id, digest: t.digest, account: t.account, engine: t.engine }));
+    void lib.save(ops, saved);
   };
   const assign = () => {
-    const ops: Op[] = [];
-    if (group) for (const botId of targets) ops.push({ op: "bundle", name: group, botId, scope });
-    else
-      for (const t of picked) {
-        if (!itemFor(t.id)?.versions.some((v) => v.digest === t.digest))
-          ops.push({ op: "import", targetId: t.id, digest: t.digest, account: t.account, engine: t.engine });
-        for (const botId of targets) ops.push({ op: "pin", targetId: t.id, botId, digest: t.digest, scope, required });
-      }
-    void lib.plan(ops);
+    const ops: Op[] = targets.flatMap(botId => picked.map(t => ({ op: "enable" as const, targetId: t.id, botId, digest: t.digest })));
+    void lib.save(ops, close);
   };
   const startImport = () => {
     setPicked([]);
     setManual("");
     setSearch("");
+    setAccount("");
+    setProject("");
     setMode("가져오기");
   };
   const sourceSelect = (
@@ -904,17 +902,25 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
           <Button size="icon-sm" variant="ghost" aria-label={historyLabel} title={historyLabel} onClick={() => setMode("변경 이력")}>
             <History />
           </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="AI로 구성" title="AI로 구성" onClick={() => {
-            if (!prompt && current) setPrompt(current.name + " ");
-            setMode("AI로 구성");
-          }}>
-            <Sparkles />
-          </Button>
           {!empty && <>
             <Button size="icon-sm" variant="ghost" aria-label="설치" title="설치" onClick={() => setInstall(true)}><Plus /></Button>
             <Button size="icon-sm" variant="ghost" aria-label="가져오기" title="가져오기" onClick={startImport}><Download /></Button>
           </>}
         </WindowIcons>
+      )}
+      {(!mobile || showList) && !empty && (
+        <div className="iv-target">
+          <Bot aria-hidden="true" />
+          {bot ? <>
+            <label htmlFor={windowId + "-target"}>사용할 봇</label>
+            <OptionSelect id={windowId + "-target"} label="사용할 봇" value={bot.id}
+              options={bots.map(b => ({ value: b.id, label: b.name }))} onChange={setTarget} />
+            <small role="status" className="iv-count">{lib.busy ? "저장 중…" : tools.filter(t => lib.enabled(bot.id, t)).length + "개 켜짐"}</small>
+          </> : <>
+            <span>도구를 사용할 봇이 없습니다.</span>
+            <Button size="sm" variant="outline" onClick={() => void openApp("bots")}>Bots 열기</Button>
+          </>}
+        </div>
       )}
       {!mobile && !empty && (
         <nav className="iv-filters" aria-label="도구 필터">
@@ -958,49 +964,39 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
               </div>
             </>
           )}
-          {!mobile && !!filtered.length && <div className="iv-row iv-label">
-            <span>도구 이름</span>
-            <span>가져온 곳</span>
-            <span>상태</span>
-            <span>배정된 봇</span>
+          {!mobile && !!filtered.length && <div className="iv-entry iv-label">
+            <div className="iv-row"><span>도구 이름</span><span>가져온 곳</span><span>상태</span></div><span>사용</span>
           </div>}
-          {!!filtered.length && <div className={mobile ? "m-card mi-items" : undefined}>
-            {filtered.map((t) => {
-              const count = users(t).length;
+          {!!filtered.length && <div className={mobile ? "m-card mi-items" : "iv-entries"}>
+            {filtered.map(t => {
               const status = state(t);
               return (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="iv-row"
-                  key={t.id}
-                  aria-current={mobile ? undefined : detail === t}
-                  onClick={(e) => {
-                    trigger.current = e.currentTarget;
-                    setSelected(t.id);
-                    setVersion("");
-                  }}
-                >
-                  <Name tool={t} />
-                  {mobile ? (
-                    <>
+                <div className="iv-entry" key={t.id} data-current={!mobile && detail === t}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="iv-row"
+                    aria-current={mobile ? undefined : detail === t}
+                    onClick={e => {
+                      trigger.current = e.currentTarget;
+                      setSelected(t.id);
+                      setVersion("");
+                    }}
+                  >
+                    <Name tool={t} />
+                    {mobile ? (
                       <span className="mi-source">
-                        <Source tool={t} /> · {kindNames[t.kind]}
+                        {kindNames[t.kind]} · {status === "꺼짐" || status === "사용 중" ? <Source tool={t} /> : status}
                       </span>
-                      <span className="mi-status" data-state={status}>
-                        {(!count || status !== "보관됨") && <span>{status}</span>}
-                        {count > 0 && <span>봇 {count}개</span>}
-                      </span>
-                      <ChevronRight className="m-row-go" aria-hidden="true" />
-                    </>
-                  ) : (
-                    <>
-                      <Source tool={t} />
-                      <span data-state={status}>{status}</span>
-                      <span>봇 {count}개</span>
-                    </>
-                  )}
-                </Button>
+                    ) : (
+                      <>
+                        <Source tool={t} />
+                        <span data-state={status}>{status}</span>
+                      </>
+                    )}
+                  </Button>
+                  <ToolSwitch lib={lib} botId={bot?.id ?? ""} tool={t} />
+                </div>
               );
             })}
           </div>}
@@ -1008,7 +1004,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
             <div className="m-blank">
               <span className="m-start-mark"><PackageOpen aria-hidden="true" /></span>
               <h3>{empty ? "첫 도구 추가" : "검색 결과가 없습니다"}</h3>
-              {empty ? <p>에이전트에서 도구를 가져오거나 새 스킬, MCP, CLI를 설치하세요.</p> : resetFilters}
+              {empty ? <p>스킬과 MCP 설정을 복사하거나 CLI를 등록하세요. 사용할 봇은 나중에 고를 수 있습니다.</p> : resetFilters}
             </div>
           ) : (
             <Empty className="m-auto flex-none p-4 md:p-4">
@@ -1020,7 +1016,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                   {empty ? "아직 보관한 도구가 없습니다." : "검색 결과가 없습니다."}
                 </EmptyTitle>
                 <EmptyDescription>
-                  {empty ? "에이전트에서 도구를 가져오거나 새 도구를 설치하세요." : "이름이나 필터를 바꿔 다시 찾아보세요."}
+                  {empty ? "스킬과 MCP 설정을 복사하거나 CLI를 등록하세요. 사용할 봇은 나중에 고를 수 있습니다." : "이름이나 필터를 바꿔 다시 찾아보세요."}
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent className="flex-row flex-wrap justify-center gap-2">
@@ -1030,7 +1026,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
           ))}
         </div>
         {tool && (
-          <aside className="iv-scroll">
+          <aside key={tool.id} className="iv-scroll">
             <header>
               <Name tool={tool} />
               <Button size="icon-sm" variant="ghost" onClick={closeDetail} className="iv-dismiss" aria-label="상세 닫기">
@@ -1040,9 +1036,9 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
             <p>{tool.description || "설명이 없습니다."}</p>
             <Source tool={tool} />
             <small>
-              {tool.origin} · {state(tool)}
+              {(tool.source ?? tool).origin} · {state(tool)}
             </small>
-            {tool.reason && <p role="alert">{tool.reason} · 원본에서 연결을 확인하고 다시 가져오세요.</p>}
+            {(tool.reason || issue(tool)) && <p role="alert">{tool.reason ?? issue(tool)?.reason}</p>}
             {item && !tool.origin.startsWith("npm ·") && !tool.origin.startsWith("GitHub ·") && (
               <Button
                 size="sm"
@@ -1050,15 +1046,16 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                 onClick={() => {
                   setPicked([]);
                   setSearch(tool.name);
-                  setEngine(tool.engine);
-                  setAccount(tool.account ?? "");
-                  setProject(tool.project ?? "");
+                  const from = tool.source ?? tool;
+                  setEngine(from.engine);
+                  setAccount(from.account ?? "");
+                  setProject(from.project ?? "");
                   setManual(tool.origin === "직접 등록" ? tool.kind : "");
                   setName(tool.name);
                   setMode("가져오기");
                 }}
               >
-                {tool.origin === "직접 등록" ? "다시 연결" : "원본 다시 확인"}
+                {tool.origin === "직접 등록" ? "새 버전 등록" : "새 버전 가져오기"}
               </Button>
             )}
             <section>
@@ -1078,82 +1075,50 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
               ))}
             </section>
             <section>
-              <h3>배정된 봇 {users(tool).length}</h3>
-              <div className="iv-actions">
-                {users(tool).map((b) => (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    key={b.id}
-                    onClick={() => void openApp("bots", { act: "bot", id: b.id, tab: "skills" })}
-                  >
-                    {b.name} · {engineNames[b.engine]}
-                  </Button>
-                ))}
-              </div>
-              {assigned(tool).map((r) => {
-                const on = r.action === "pin";
-                const bot = bots.find((b) => b.id === r.botId);
-                const change = (op: "pin" | "inherit" | "exclude") =>
-                  lib.plan([{ op, botId: r.botId, targetId: tool.id, scope: r.scope, digest: r.tool.digest, required: r.required }]);
+              <h3>사용할 봇 · {users(tool).length}개 켜짐</h3>
+              {bots.map(b => {
+                const pin = assigned(tool).find(r => r.botId === b.id && r.action === "pin" && (r.scope === "all" || r.scope === b.engine));
                 return (
-                  <div key={r.botId + r.scope} className="iv-control">
-                    <small>
-                      {mobile && on && bot && assigned(tool).length === 1 && users(tool).length === 1
-                        ? ""
-                        : (bot?.name ?? "삭제된 봇") + " · "}
-                      {r.scope === "all" ? "공통" : engineNames[r.scope]} · {on ? "켜짐" : "꺼짐"}
-                    </small>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={lib.busy || (!on && item?.archived)}
-                      onClick={() => change(on ? "exclude" : item?.versions.some((v) => v.digest === r.tool.digest) ? "pin" : "inherit")}
-                    >
-                      {on ? "끄기" : "켜기"}
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={lib.busy} onClick={() => change("inherit")}>
-                      배정 해제
-                    </Button>
+                  <div key={b.id} className="iv-control">
+                    <div>
+                      <Button size="sm" variant="ghost" className="iv-bot-link"
+                        onClick={() => void openApp("bots", { act: "bot", id: b.id, tab: "skills" })}>{b.name}</Button>
+                      {pin && <small>{pin.scope === "all" ? "모든 에이전트" : engineNames[pin.scope]} · v{(item?.versions.findIndex(v => v.digest === pin.tool.digest) ?? -1) + 1}</small>}
+                      {pin && pin.tool.digest !== tool.digest && <Button size="xs" variant="outline" disabled={lib.busy || !!item?.archived}
+                        onClick={() => void lib.flip(b.id, tool, true)}>선택한 버전 사용</Button>}
+                    </div>
+                    <ToolSwitch lib={lib} botId={b.id} tool={tool} label={b.name + "에서 " + tool.name + " 사용"} />
                   </div>
                 );
               })}
+              {assigned(tool).filter(r => r.action === "exclude" || r.scope !== "all" || !bots.some(b => b.id === r.botId)).map(r => (
+                <div key={r.botId + r.scope} className="iv-control">
+                  <small>{bots.find(b => b.id === r.botId)?.name ?? "삭제된 봇"} · {r.scope === "all" ? "공통" : engineNames[r.scope]} · {r.action === "pin" ? "기존 배정" : "제외"}</small>
+                  <Button size="xs" variant="outline" disabled={lib.busy}
+                    onClick={() => lib.save([{ op: "inherit", botId: r.botId, targetId: tool.id, scope: r.scope }])}>규칙 해제</Button>
+                </div>
+              ))}
             </section>
-            <Button
-              size="sm"
-              disabled={item?.archived}
-              onClick={() => {
-                setPicked([tool]);
-                setMode("봇에 배정");
-              }}
-            >
-              <Plus />
-              봇에 배정
-            </Button>
-            {tool.engine === "relay" && tool.kind === "skill" && (
-              <Button size="sm" variant="outline" onClick={() => edit(tool.name)}>
-                원본 편집
-              </Button>
-            )}
+            {bots.length > 1 && <Button size="sm" variant="outline" disabled={!!item?.archived || !!tool.reason}
+              onClick={() => { setPicked([tool]); setMode("여러 봇에서 켜기"); }}>여러 봇에서 켜기</Button>}
             {item && (
               <>
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => lib.plan([{ op: item.archived ? "restore" : "archive", targetId: item.id }])}
+                  disabled={lib.busy} onClick={() => lib.save([{ op: item.archived ? "restore" : "archive", targetId: item.id }])}
                 >
                   {item.archived ? "보관 재개" : "보관 중지"}
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={assigned(tool).length > 0}
-                  onClick={() => lib.plan([{ op: "delete", targetId: item.id }])}
+                  disabled={assigned(tool).length > 0 || lib.busy}
+                  onClick={() => setRemoving(tool)}
                 >
                   삭제
                 </Button>
-                <small>목록에서 삭제해도 원본과 복구용 사본은 유지됩니다.</small>
-                {assigned(tool).length > 0 && <small>삭제하려면 먼저 봇별 배정을 해제하세요.</small>}
+                {assigned(tool).length > 0 && <small>삭제하려면 모든 봇에서 끄고 기존 규칙을 해제하세요.</small>}
               </>
             )}
           </aside>
@@ -1187,9 +1152,13 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
             묶음 관리
           </Button>
           {data.pending.length > 0 && <Button size="xs" variant="ghost" onClick={() => setMode("변경 이력")}>검토 대기 {data.pending.length}개</Button>}
-          <small>{data.device} · 직접 배정 기준</small>
+          <small>{data.device} · 다음 실행부터 적용 · 개인 설정은 유지됩니다.</small>
         </footer>
       )}
+      <ConfirmDialog open={!!removing} title={(removing?.name ?? "") + " 도구를 삭제할까요?"}
+        description="인벤토리에서만 삭제됩니다. 원본과 복구용 사본은 유지됩니다." confirmLabel="삭제"
+        onConfirm={() => removing && lib.save([{ op: "delete", targetId: removing.id }], closeDetail)}
+        onClose={() => setRemoving(undefined)} onCloseFocus={() => trigger.current?.focus()} />
       {install && (
         <Install
           data={data}
@@ -1212,10 +1181,6 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                 <History />
                 변경 이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
               </Button>
-              <Button variant="ghost" onClick={() => setMode("AI로 구성")}>
-                <Sparkles />
-                AI로 구성
-              </Button>
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -1237,11 +1202,12 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                 스킬 보관함 열기
               </Button>
               {data.pending.length > 0 && <Button size="xs" variant="ghost" onClick={() => setMode("변경 이력")}>검토 대기 {data.pending.length}개</Button>}
-          <small>{data.device} · 직접 배정 기준</small>
+              <small>{data.device} · 다음 실행부터 적용 · 개인 설정은 유지됩니다.</small>
             </div>
           )}
           {mode === "가져오기" && (
             <>
+              <small>선택한 도구를 이 PC의 인벤토리에 복사합니다. 원본은 그대로 유지됩니다.</small>
               <nav className="iv-origins">
                 <OptionSelect label="가져올 출처" value={manual ? "manual" : engine} options={origins} onChange={pickOrigin} />
                 {origins.map(({ value, label }) => (
@@ -1299,9 +1265,9 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                     <Button
                       size="sm"
                       disabled={!name || !value || lib.busy}
-                      onClick={() => lib.plan([{ op: "manual", kind: manual, name, value }])}
+                      onClick={() => lib.save([{ op: "manual", kind: manual, name, value }], saved)}
                     >
-                      등록 검토
+                      인벤토리에 등록
                     </Button>
                   </footer>
                 </>
@@ -1315,12 +1281,13 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                       onChange={setProject}
                       options={[{ value: "", label: "개인 설정" }, ...data.projects.map((p) => ({ value: p.id, label: p.name }))]}
                     />
-                    {profile && (
+                    {engine !== "pc" && engine !== "relay" && (
                       <OptionSelect
                         label="계정"
                         value={account}
                         onChange={setAccount}
-                        options={[{ value: "", label: "활성 계정" }, ...profile.choices.map((a) => ({ value: a.id, label: a.label }))]}
+                        disabled={!scan}
+                        options={[{ value: "", label: "활성 계정" }, ...accounts.map(a => ({ value: a.id, label: a.label }))]}
                       />
                     )}
                     {mobile ? (
@@ -1336,7 +1303,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                       />
                     )}
                   </nav>
-                  {scan && selectTools(visible)}
+                  {scan && selectTools(visible.filter(canCopy))}
                   <div className="iv-scroll iv-candidates">
                     <div className="iv-checked">
                       {mobile && <small>{data.device}</small>}
@@ -1357,22 +1324,22 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                       : !visible.length
                       ? "검색 결과가 없습니다."
                       : visible.map((t) => {
-                          const known = itemFor(t.id),
+                          const known = knownItem(t),
                             same = known?.versions.some((v) => v.digest === t.digest);
                           return (
                             <label key={t.id}>
-                              <Checkbox checked={selectedIds.has(t.id)} onChange={() => toggle(t)} />
+                              <Checkbox disabled={!canCopy(t)} checked={selectedIds.has(t.id)} onChange={() => toggle(t)} />
                               <Name tool={t} />
                               <small>
                                 {mobile && kindNames[t.kind] + " · "}
                                 {t.origin} ·{" "}
-                                {same
+                                {t.reason ?? (known?.archived ? "보관 중지" : same
                                   ? "이미 보관"
                                   : known
                                   ? "새 버전"
                                   : tools.some((x) => x.name === t.name && x.kind === t.kind)
                                   ? "동명 · 별도 보관"
-                                  : t.reason ?? "새 항목"}
+                                  : t.disabled ? "원본 꺼짐 · 복사 가능" : "새 항목")}
                               </small>
                             </label>
                           );
@@ -1380,35 +1347,17 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                   </div>
                   <footer className="iv-import-actions">
                     <small>{picked.length}개 선택</small>
-                    <Button size="sm" variant="outline" disabled={!picked.length} onClick={() => submitImport(true)}>
-                      보관 후 봇 선택
-                    </Button>
-                    <Button size="sm" disabled={!picked.length || lib.busy} onClick={() => submitImport(false)}>
-                      보관만
+                    <Button size="sm" disabled={!picked.length || lib.busy} onClick={submitImport}>
+                      {lib.busy ? "복사 중…" : "인벤토리에 복사"}
                     </Button>
                   </footer>
                 </>
               )}
             </>
           )}
-          {mode === "봇에 배정" && (
+          {mode === "여러 봇에서 켜기" && (
             <>
-              <p>{group || picked.map((t) => t.name).join(", ")}</p>
-              <OptionSelect
-                label="배정 범위"
-                value={scope}
-                onChange={(v) => setScope(v as typeof scope)}
-                options={[
-                  { value: "all", label: "모든 에이전트" },
-                  ...Object.entries(NATIVE_BOT_ENGINE_LABELS).map(([value, label]) => ({ value, label })),
-                ]}
-              />
-              {!group && (
-                <label>
-                  <Checkbox checked={required} onChange={(e) => setRequired(e.target.checked)} />
-                  필수 도구로 지정 · 사용할 수 없으면 실행 중단
-                </label>
-              )}
+              <p>{group || picked.map(t => t.name).join(", ")}</p>
               <SelectAll
                 ids={bots.map((b) => b.id)}
                 selected={new Set(targets)}
@@ -1422,16 +1371,13 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                       onChange={(e) => setTargets(e.target.checked ? [...targets, b.id] : targets.filter((id) => id !== b.id))}
                     />
                     {b.name}
-                    <small>
-                      {engineNames[b.engine]} · {NATIVE_BOT_LEVEL_LABELS[b.level]}
-                      {b.running ? " · 실행 중" : ""}
-                    </small>
+                    <small>{engineNames[b.engine]}</small>
                   </label>
                 ))}
               </div>
               <footer>
-                <Button size="sm" disabled={!targets.length || lib.busy} onClick={assign}>
-                  배정 검토
+                <Button size="sm" disabled={!targets.length || !picked.length || lib.busy} onClick={assign}>
+                  선택한 봇에서 켜기
                 </Button>
               </footer>
             </>
@@ -1446,10 +1392,11 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                     key={g.name}
                     onClick={() => {
                       setGroup(g.name);
-                      setMode("봇에 배정");
+                      setPicked(available.filter(t => g.ids.includes(t.id)));
+                      setMode("여러 봇에서 켜기");
                     }}
                   >
-                    {g.name} 배정
+                    {g.name} 켜기
                   </Button>
                 ))}
               </nav>
@@ -1472,30 +1419,9 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                 size="sm"
                 variant="outline"
                 disabled={!name || !picked.length}
-                onClick={() => lib.plan([{ op: "group", name, ids: picked.map((t) => t.id) }])}
+                onClick={() => lib.save([{ op: "group", name, ids: picked.map((t) => t.id) }], close)}
               >
                 묶음 저장
-              </Button>
-            </>
-          )}
-          {mode === "AI로 구성" && (
-            <>
-              <OptionSelect
-                label="변경안을 작성할 봇"
-                value={assistant}
-                onChange={setAssistant}
-                options={[
-                  { value: "", label: "변경안을 작성할 봇 선택" },
-                  ...bots.filter((b) => b.enabled).map((b) => ({ value: b.id, label: b.name + " · " + engineNames[b.engine] })),
-                ]}
-              />
-              <Textarea
-                value={prompt}
-                placeholder="Claude의 디자인 스킬을 기획 봇에 추가해 줘."
-                onChange={(e) => setPrompt(e.target.value)}
-              />
-              <Button size="sm" disabled={!assistant || !prompt.trim()} onClick={send}>
-                Chat에서 요청 확인
               </Button>
             </>
           )}
@@ -1504,7 +1430,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
               <h3>검토 대기 {data.pending.length}</h3>
               {data.pending.map((p) => (
                 <section key={p.id}>
-                  <Button size="sm" variant="outline" onClick={() => lib.setReview(p)}>
+                  <Button size="sm" variant="outline" onClick={() => { close(); lib.setReview(p); }}>
                     {p.actor === "owner" ? "직접 요청" : "AI 제안"} · {p.lines.length}건 검토
                   </Button>
                   <small>{p.lines[0]}</small>
@@ -1520,7 +1446,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => lib.work(async () => lib.setReview(await call<Proposal>({ action: "rollback", id: h.id })))}
+                      onClick={() => lib.work(async () => { lib.setReview(await call<Proposal>({ action: "rollback", id: h.id })); close(); })}
                     >
                       되돌리기
                     </Button>
