@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type SubmitEvent } from "react";
+import { Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type SubmitEvent } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { MAX_BODY } from "@relay/core";
 import { Popover } from "radix-ui";
 import {
   Asterisk, Bold, Box, Check, Code, CodeXml, Download, Heading1, Heading2, Heading3, Highlighter, ImagePlus, Info, Italic, Keyboard, Lightbulb, Link, List, ListChevronsUpDown, ListCollapse, ListOrdered,
@@ -10,11 +11,14 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { focusMenuOnOpen, followPointer } from "../desktop/menu";
-import { DEFAULT_LEADING, NOTE_LEADINGS, fileNameOf, labelOf, markdownFile, useNoteLeading, useNoteMode, useNotes, type Note } from "../../lib/notes";
+import { DEFAULT_LEADING, NOTE_LEADINGS, fileNameOf, flush, labelOf, markdownFile, useNoteLeading, useNoteMode, useNotes, type Note } from "../../lib/notes";
 import { IMAGE_ACCEPT, imageFilesOf, imageMarkdown, uploadFailure, uploadImage, useNoteAlert } from "../../lib/note-images";
+import { pictureName, useLightbox } from "../../lib/chat-lightbox";
 import { joinTexts, readTextFiles, textFailure, textFilesOf } from "../../lib/note-files";
-import { NoteImageUpload, appendTextToNote, appendToNote, insertImages } from "./note-extensions";
+import { NoteImageUpload, appendTextToNote, appendToNote, insertImages, placeImages } from "./note-extensions";
+import { openSketch } from "../../lib/sketch-window";
 import { NoteFind, NoteFindBar, SourceHighlights, useNoteFind } from "./note-find";
+import type { NotePassage } from "../../lib/semantic";
 import { markdownExtensions } from "./markdown";
 import { alignColumn, insertRich, sourceSnippet, type InsertKind } from "./markdown/insert";
 import { useMobileApp } from "../../mobile/slots";
@@ -62,9 +66,16 @@ const asBlock = (source: HTMLTextAreaElement, text: string) => {
   return `${before && !before.endsWith("\n") ? "\n" : ""}${text}\n`;
 };
 
+function previewImage(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLImageElement) || !target.naturalWidth || target.closest("a, .note-image-uploading, .note-diagram-preview")) return false;
+  const src = target.currentSrc || target.src;
+  useLightbox.getState().show({ src, name: target.alt.trim() || pictureName(src), origin: "note" });
+  return true;
+}
+
 /** 위쪽 서식 도구와 아래쪽 입력 창. 서식 보기에서는 고친 내용을 Markdown으로 바꿔 저장한다.
  *  lead·under는 제목의 위와 아래에 놓이고, tools는 보기 설정을 다른 자리에도 그린다(모바일의 메모 머리와 오른쪽 패널). */
-export function NoteDocument({ note, lead, under, tools }: { note: Note; lead?: ReactNode; under?: ReactNode; tools?: (tools: NoteTools) => ReactNode }) {
+export function NoteDocument({ note, passage, sketchRef, lead, under, tools }: { note: Note; passage?: NotePassage; sketchRef: Ref<() => void>; lead?: ReactNode; under?: ReactNode; tools?: (tools: NoteTools) => ReactNode }) {
   const mobile = useMobileApp() !== null;
   const mode = useNoteMode((state) => state.mode);
   const setMode = useNoteMode((state) => state.setMode);
@@ -89,8 +100,9 @@ export function NoteDocument({ note, lead, under, tools }: { note: Note; lead?: 
     shouldRerenderOnTransaction: false,
     editorProps: {
       attributes: { id: "note-body", class: "note-prose", role: "textbox", "aria-multiline": "true", "aria-label": "본문" },
-      // Ctrl/⌘+K는 서식 도구의 링크 칸을 연다.
-      handleKeyDown: (_view, event) => {
+      // 고른 그림은 Alt+Enter로 크게 본다. Ctrl/⌘+K는 서식 도구의 링크 칸을 연다.
+      handleKeyDown: (view, event) => {
+        if (event.key === "Enter" && event.altKey && !event.isComposing) return previewImage(view.dom.querySelector("img.ProseMirror-selectednode"));
         if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
         event.preventDefault();
         document.querySelector<HTMLButtonElement>('.note-toolbar [aria-label="링크"]:not(:disabled)')?.click();
@@ -105,7 +117,7 @@ export function NoteDocument({ note, lead, under, tools }: { note: Note; lead?: 
   }, [rich]);
 
   // 본문 안에서 찾기(Ctrl/⌘+F). 서식 보기는 편집기 플러그인이, Markdown 보기는 원문 칸 뒤의 거울 층이 결과를 칠한다.
-  const find = useNoteFind({ mode, editor, sourceRef, scrollRef, body: note.body });
+  const find = useNoteFind({ mode, editor, sourceRef, scrollRef, body: note.body, passage });
 
   // 그림을 올리는 사이 편집기가 닫히면 이 메모 끝에 붙인다.
   useEffect(() => { if (editor) editor.storage.noteImageUpload.noteId = note.id; }, [editor, note.id]);
@@ -121,6 +133,42 @@ export function NoteDocument({ note, lead, under, tools }: { note: Note; lead?: 
     else { const source = sourceRef.current; source?.focus(); if (source && at === "end") source.setSelectionRange(source.value.length, source.value.length); }
   }
   const setSource = (value: string) => { emitted.current = value; update(note.id, { body: value }); };
+  // 스케치 창을 띄운 뒤 탭이나 보기 방식을 바꿔도 처음 메모의 커서 위치를 사용한다.
+  useImperativeHandle(sketchRef, () => () => {
+    const state = rich ? editor?.state : null;
+    const markdown = editor?.markdown;
+    const source = sourceRef.current;
+    if (rich ? !state || !markdown : !source) return;
+    const at = state?.selection.from ?? source!.selectionStart;
+    let expected = note.body;
+    const checkTarget = () => {
+      const current = useNotes.getState().items[note.id];
+      if (current?.kind !== "note" || current.file || current.createdAt !== note.createdAt) throw new Error("원래 메모를 찾을 수 없습니다. 스케치를 별도 파일로 저장할 수 있습니다.");
+      if (current.body !== expected) throw new Error("스케치 중 본문이 바뀌었습니다. 변경을 되돌리거나 스케치를 별도 파일로 저장하세요.");
+    };
+    openSketch({ name: note.title, toBody: true, attach: async (file) => {
+      checkTarget();
+      const url = await uploadImage(file);
+      checkTarget();
+      // 저장 실패 후 다시 시도할 때도 처음 본문에서 한 번만 나눠 넣는다.
+      const tr = state && placeImages(state, at, [url], []);
+      const before = note.body.slice(0, at);
+      const line = before + (before && !before.endsWith("\n") ? "\n" : "") + imageMarkdown(url) + "\n";
+      const body = tr ? markdown!.serialize(tr.doc.toJSON()) : line + note.body.slice(at);
+      if (!body.includes(url)) throw new Error("이 위치에 스케치를 넣을 수 없습니다.");
+      if (body.length > MAX_BODY) throw new Error("메모 길이 제한을 넘어 스케치를 넣을 수 없습니다.");
+      if (tr && editor && !editor.isDestroyed && editor.state.doc === tr.before) {
+        editor.view.dispatch(tr.scrollIntoView());
+      } else {
+        update(note.id, { body });
+        if (source?.isConnected) requestAnimationFrame(() => source.setSelectionRange(line.length, line.length));
+      }
+      expected = body;
+      await flush();
+      checkTarget();
+      if (useNotes.getState().sync !== "saved") throw new Error("본문에 넣었지만 서버에 저장하지 못했습니다. 다시 저장해 주세요.");
+    } });
+  });
   /** Markdown 원문 칸에 그림을 넣는다. 한 장씩 올리고, 그사이 칸이 닫히면 메모 끝에 붙인다. */
   async function insertSourceImages(files: File[]) {
     const failures: unknown[] = [];
@@ -215,7 +263,10 @@ export function NoteDocument({ note, lead, under, tools }: { note: Note; lead?: 
           : <input {...title} onChange={(event) => update(note.id, { title: event.target.value })} />}
         {under}
         {mode === "rich"
-          ? <EditorContent editor={editor} className="note-rich" />
+          ? <EditorContent editor={editor} className="note-rich" onClick={(event) => {
+            // 편집기의 이미지 선택과 끌어 놓기를 마친 뒤 일반 클릭만 받는다.
+            if (!event.defaultPrevented && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) previewImage(event.target);
+          }} />
           : <div className="note-source-wrap">
               {find.sourceMatches.length > 0 && <SourceHighlights find={find} text={note.body} />}
               <textarea id="note-body" ref={sourceRef} className="note-source" value={note.body} aria-label="본문" spellCheck={false}

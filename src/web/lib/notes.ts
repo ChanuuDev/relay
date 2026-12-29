@@ -1,6 +1,6 @@
 import { trackedWrite } from "./write-receipts";
 import { create } from "zustand";
-import { labelOf as coreLabel, memoReference, parseNoteFile, plainLine, type NoteFile } from "@relay/core";
+import { labelOf as coreLabel, literalOffset, memoReference, parseNoteFile, plainLine, type NoteFile } from "@relay/core";
 import { onIntent, openApp, whenReady } from "./app-intent";
 import { say } from "./feedback";
 import { holdUpdate } from "./hold";
@@ -174,7 +174,7 @@ const IMAGE_URL = /\/api\/v1\/notes\/images\/[0-9a-f]{64}/g;
 export function search(items: Items, query: string): Item[] {
   const needle = query.trim().toLocaleLowerCase("ko-KR");
   if (!needle) return [];
-  const hit = (text: string) => (text.includes("/api/v1/notes/images/") ? text.replace(IMAGE_URL, "") : text).toLocaleLowerCase("ko-KR").includes(needle);
+  const hit = (text: string) => literalOffset((text.includes("/api/v1/notes/images/") ? text.replace(IMAGE_URL, "") : text).toLocaleLowerCase("ko-KR"), needle) >= 0;
   return Object.values(items)
     .filter((item) => (item.kind === "folder" ? hit(item.name) : hit(item.title) || hit(item.body)))
     .sort((a, b) => (a.kind !== b.kind ? (a.kind === "folder" ? -1 : 1)

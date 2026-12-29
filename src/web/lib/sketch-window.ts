@@ -12,8 +12,8 @@ export type Draft = {
   tool: Tool; ink: Ink; view: View | null; name: string;
 };
 type Attach = (file: File) => Promise<void>;
-export type SketchSource = { name?: string; background?: () => HTMLCanvasElement | Promise<HTMLCanvasElement>; attach?: Attach };
-export type SketchRequest = { id: string; name?: string; background: boolean; sheet: Promise<Sheet>; draft?: Draft; attach?: Attach };
+export type SketchSource = { name?: string; background?: () => HTMLCanvasElement | Promise<HTMLCanvasElement>; attach?: Attach; toBody?: boolean };
+export type SketchRequest = { id: string; name?: string; background: boolean; sheet: Promise<Sheet>; draft?: Draft; attach?: Attach; toBody?: boolean };
 
 export const useSketch = create<{ request: SketchRequest | null }>(() => ({ request: null }));
 const occupied = "열려 있는 스케치를 닫으면 새 스케치를 시작할 수 있습니다.";
@@ -33,7 +33,7 @@ export function openSketch(source: SketchSource) {
     const base = await createImageBitmap(await (source.background?.() ?? (portrait ? paper(900, 1440) : paper())));
     return { base, shapes: [], area: { x: 0, y: 0, w: base.width, h: base.height } };
   })();
-  const request = { id: crypto.randomUUID(), name: source.name, background: !!source.background, attach: source.attach, sheet };
+  const request = { id: crypto.randomUUID(), name: source.name, background: !!source.background, attach: source.attach, toBody: source.toBody, sheet };
   useLightbox.getState().close();
   if (popoutApp && popoutApp !== "sketch") {
     void sendSketch(request);
@@ -47,7 +47,7 @@ export function openSketch(source: SketchSource) {
 export async function sendSketch(request: SketchRequest, draft?: Draft) {
   const channel = new BroadcastChannel("relay-sketch-" + crypto.randomUUID());
   const attach = request.attach;
-  const payload = (draft ? Promise.resolve(draft.sheet) : request.sheet).then((sheet) => ({ sheet, draft, name: request.name, background: request.background, attach: !!attach }))
+  const payload = (draft ? Promise.resolve(draft.sheet) : request.sheet).then((sheet) => ({ sheet, draft, name: request.name, background: request.background, attach: !!attach, toBody: request.toBody }))
     .catch(() => ({ error: "원본 그림을 열지 못했습니다." }));
   return new Promise<boolean>((resolve) => {
     const finish = (sent: boolean) => {
@@ -88,7 +88,7 @@ onIntent("sketch", ({ channel: id }) => {
     say("스케치를 보낸 창과 연결하지 못했습니다.");
   }, 30000);
   const attach: Attach = (file) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("원래 채팅 창과 연결할 수 없습니다. 메모에 저장해 주세요.")), 30000);
+    const timer = setTimeout(() => reject(new Error("원래 창과 연결할 수 없습니다. 별도 파일로 저장해 주세요.")), 30000);
     channel.onmessage = ({ data }) => {
       clearTimeout(timer);
       if (data.done) resolve();

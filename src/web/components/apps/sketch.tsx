@@ -25,9 +25,9 @@ import { SketchSave } from "./sketch-save";
 
 export { openSketch };
 
-export function SketchButton({ disabled, ...request }: SketchSource & { disabled?: boolean }) {
+export function SketchButton({ disabled, onOpen, ...request }: SketchSource & { disabled?: boolean; onOpen?: () => void }) {
   return <Button type="button" size="icon-sm" variant="ghost" aria-label="스케치" title="스케치" disabled={disabled}
-    onClick={() => openSketch(request)}><PencilRuler aria-hidden="true" /></Button>;
+    onClick={onOpen ?? (() => openSketch(request))}><PencilRuler aria-hidden="true" /></Button>;
 }
 
 // 바탕화면과 모바일 화면을 오갈 때에도 편집기와 실행 취소 이력은 그대로 둔다.
@@ -294,6 +294,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   }
   function save() {
     if (!drawing) return;
+    if (request.toBody) { void output(); return; }
     setError("");
     setSaving(true);
   }
@@ -341,8 +342,10 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       title={keys ? label + " · " + keys.replaceAll("Control+", "Ctrl+").replace(" ", " / ") : label} aria-keyshortcuts={keys}
       disabled={!ready || disabled} onClick={run}><Icon aria-hidden="true" /></Button>;
   const actions = <>
-    <Button type="button" size="icon-sm" variant="ghost" title="메모에 저장 · Ctrl+Enter" aria-label="저장" aria-keyshortcuts="Control+Enter Control+S" disabled={!ready || !drawing || !!crop} onClick={save}><FolderDown /></Button>
-    {request.attach && <Button type="button" size="icon-sm" title="채팅에 첨부" aria-label="첨부" disabled={!ready || !drawing || !!crop} onClick={() => void output()}><Paperclip /></Button>}
+    {request.toBody && error && <Button type="button" size="icon-sm" variant="ghost" title="별도 파일로 저장" aria-label="별도 파일로 저장"
+      disabled={!ready || !drawing || !!crop} onClick={() => { setError(""); setSaving(true); }}><FolderDown /></Button>}
+    <Button type="button" size="icon-sm" variant="ghost" title={request.toBody ? "메모 본문에 넣기 · Ctrl+Enter" : "메모에 저장 · Ctrl+Enter"} aria-label="저장" aria-keyshortcuts="Control+Enter Control+S" disabled={!ready || !drawing || !!crop} onClick={save}>{request.toBody ? <Check /> : <FolderDown />}</Button>
+    {request.attach && !request.toBody && <Button type="button" size="icon-sm" title="채팅에 첨부" aria-label="첨부" disabled={!ready || !drawing || !!crop} onClick={() => void output()}><Paperclip /></Button>}
     {!mobile && !popoutApp && action("새 창으로 열기", SquareArrowOutUpRight, () => void detach(), !!crop)}
   </>;
   const options = crop ? <>

@@ -43,7 +43,7 @@ export function ChatImageMenu({ inLightbox = false, container }: { inLightbox?: 
 }
 
 /** 채팅의 그림을 화면 가득 크게 본다. 휠(Ctrl+휠)·오른쪽 아래 단추·두 번 누르기로 확대하고 끌어 옮긴다. Esc나 그림 바깥을 누르면 닫힌다. */
-/** 그림 크게 보기와 그림 메뉴. 채팅과 Messenger가 함께 열려 있어도 한 곳에만 뜬다. */
+/** 그림 크게 보기와 그림 메뉴. 채팅·Messenger·메모가 함께 열려 있어도 한 곳에만 뜬다. */
 export function ChatPictures({ menu }: { /** 그림을 오른쪽으로 눌러 여는 메뉴도 둔다(넓은 화면). */ menu: boolean }) {
   const mine = useSoleHost("chat-pictures");
   if (!mine) return null;
@@ -91,7 +91,11 @@ export function ChatLightbox() {
       <Dialog.Content ref={setContentEl} className="lightbox dark" aria-describedby={undefined}
         onContextMenu={onContextMenu}
         onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".viewer-canvas")?.focus({ preventScroll: true }); }}
-        onCloseAutoFocus={(event) => { event.preventDefault(); if (!mobile && !document.querySelector('[data-window="sketch"][data-focused]')) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (mobile || document.querySelector('[data-window="sketch"][data-focused]')) return;
+          document.querySelector<HTMLElement>(shown?.origin === "note" ? "#note-body.note-prose" : ".chat-editor")?.focus({ preventScroll: true });
+        }}>
         {shown && <>
           <ImageView key={shown.src} src={shown.src} name={shown.name} simple focusable gap={GAP} onBackdrop={close}
             attach={shown.draft ? async (file) => {

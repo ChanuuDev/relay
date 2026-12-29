@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { cli, env, grantClipboard, ready, realClipboard, shot, useRelayServer } from "./web-helpers";
+import { api } from "./chat-helpers";
+import { appView, goApp, phone, watchErrors } from "./mobile-helpers";
 
 useRelayServer();
 
@@ -566,14 +568,17 @@ function tinyPdf(pages = 1): Buffer {
 }
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-test("스케치: 메모 본문과 PDF에서 그리기를 열고 원본을 유지한다", async ({ page }) => {
+test("스케치: 메모 본문은 흰 종이로 열고 취소하면 원문을 유지하며 PDF만 배경으로 쓴다", async ({ page }) => {
   await seed(page, SAMPLE, { expanded: ["f-work", "f-idea"] });
   const notes = page.locator(win("notes")), canvas = page.locator(".sketch canvas");
   await item(page, "분기 계획").click();
   await notes.getByRole("button", { name: "스케치", exact: true }).click();
   await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveAttribute("data-output-width", "1440");
+  await expect(page.locator(win("sketch")).getByRole("button", { name: "저장", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "스케치 창 닫기" }).click();
   await expect(canvas).toBeHidden();
+  expect((await saved(page)).items.find((entry: Seed) => entry.id === "n-plan").body).toBe(SAMPLE.find((entry) => entry.id === "n-plan")!.body);
   await item(page, "아이디어").click();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), notes.locator("#notes-upload").click()]);
   await chooser.setFiles({ name: "배경.pdf", mimeType: "application/pdf", buffer: tinyPdf(4) });
@@ -586,6 +591,79 @@ test("스케치: 메모 본문과 PDF에서 그리기를 열고 원본을 유지
   await expect(page.locator('[data-window="sketch"] .titlebar')).toContainText(pageNo + "쪽");
   await page.getByRole("button", { name: "스케치 창 닫기" }).click();
   await expect(notes.getByLabel("파일 이름")).toHaveValue("배경.pdf");
+});
+
+for (const mode of ["서식", "Markdown"]) test("메모 본문 스케치: " + mode + " 커서 위치에 그림 한 장을 저장하고 파일은 만들지 않는다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await seed(page, [
+    { id: "n-map", kind: "note", parentId: null, title: "이동 경로", body: "출발도착" },
+    { id: "n-other", kind: "note", parentId: null, title: "참고", body: "다른 메모" },
+  ]);
+  const notes = page.locator(win("notes")), sketch = page.locator(win("sketch"));
+  const button = (name: string) => sketch.getByRole("button", { name, exact: true });
+  await item(page, "이동 경로").click();
+  if (mode === "Markdown") await notes.getByRole("button", { name: mode, exact: true }).click();
+  const body = notes.locator("#note-body");
+  await body.press("Control+Home");
+  await body.press("ArrowRight");
+  await body.press("ArrowRight");
+  await notes.getByRole("button", { name: "스케치", exact: true }).click();
+  await expect(sketch.locator("canvas")).toHaveAttribute("data-output-height", "900");
+  await expect(button("첨부")).toHaveCount(0);
+  await expect(button("저장")).toBeDisabled();
+  if (mode === "서식") await shot(sketch, "note-sketch-blank");
+  await button("화살표").click();
+  const box = (await sketch.locator(".sketch-output").boundingBox())!;
+  await page.mouse.move(box.x + box.width * .2, box.y + box.height * .7);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .8, box.y + box.height * .3, { steps: 8 });
+  await page.mouse.up();
+  await expect(button("저장")).toBeEnabled();
+  if (mode === "Markdown") {
+    // 다른 탭을 보다가 저장해도 스케치를 시작한 원문에 들어간다. 서버 거절 후 재시도해도 중복되지 않는다.
+    await item(page, "참고").dispatchEvent("click");
+    await expect(body).toHaveValue("다른 메모");
+    let reject = true;
+    await page.route("**/api/v1/notes", (route) => {
+      if (!reject || route.request().method() !== "POST") return route.continue();
+      reject = false;
+      return route.fulfill({ status: 422, json: {} });
+    });
+    await button("저장").click();
+    await expect(sketch.getByRole("alert")).toContainText("다시 저장");
+    await expect(button("별도 파일로 저장")).toBeEnabled();
+  } else {
+    await page.route("**/api/v1/notes/images", (route) => route.fulfill({ status: 422 }), { times: 1 });
+    await page.keyboard.press("Control+s");
+    await expect(sketch.getByRole("alert")).toContainText("422");
+    await expect(body.locator("img")).toHaveCount(0);
+  }
+  await button("저장").click();
+  await expect(sketch).toBeHidden();
+  const stored: Seed[] = (await saved(page)).items;
+  expect(stored).toHaveLength(2);
+  expect(stored.find((entry) => entry.id === "n-other")!.body).toBe("다른 메모");
+  const savedBody = stored.find((entry) => entry.id === "n-map")!.body!;
+  expect(savedBody.replace(IMAGE, "그림").replace(/\n/g, "")).toBe("출발그림도착");
+  if (mode === "Markdown") {
+    await expect(body).toHaveValue("다른 메모");
+    await item(page, "이동 경로").click();
+    await expect(body).toHaveValue(savedBody);
+  } else {
+    const image = body.locator("img.note-image");
+    await expect(image).toBeVisible();
+    expect(await image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0);
+      const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      return [canvas.width, canvas.height, ...rgba.slice(0, 4), rgba.some((value) => value < 200)];
+    })).toEqual([1440, 900, 255, 255, 255, 255, true]);
+    await shot(notes, "note-sketch-insert");
+  }
+  expect(errors).toEqual([]);
 });
 
 test("메모 창: 올린 소스 코드는 편집기에서 고치고, 그림과 PDF는 읽기 전용으로 본다", async ({ page }) => {
@@ -1037,6 +1115,61 @@ async function copyPicture(page: Page, color: string) {
   }, color);
 }
 const IMAGE = /!\[\]\(\/api\/v1\/notes\/images\/[0-9a-f]{64}\)/;
+
+for (const mobile of [false, true]) test.describe(mobile ? "모바일 메모" : "데스크톱 메모", () => {
+  if (mobile) test.use(phone());
+  test("본문 이미지 뷰어: 그림만 확대하고 닫은 뒤 읽던 자리와 원문을 유지한다", async ({ page }) => {
+    const errors = watchErrors(page);
+    const data = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 960; canvas.height = 540;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#f2f6ff"; ctx.fillRect(0, 0, 960, 540);
+      ctx.fillStyle = "#153056"; ctx.font = "bold 40px sans-serif"; ctx.fillText("월별 방문자 수", 64, 86);
+      ctx.font = "24px sans-serif";
+      [152, 210, 240, 196, 285, 310].forEach((height, i) => {
+        ctx.fillStyle = "#3569c4"; ctx.fillRect(72 + 144 * i, 436 - height, 96, height);
+        ctx.fillText(`${i + 1}월`, 102 + 144 * i, 480);
+      });
+      return canvas.toDataURL().split(",")[1];
+    });
+    const { url } = await api("/api/v1/notes/images", { data });
+    const body = "월별 집계 내역을 확인합니다.\n\n".repeat(32) + `![상반기 방문자 수](${url})\n\n집계 완료`;
+    await api("/api/v1/notes", { deletes: [], upserts: [{ id: "n-visit", kind: "note", parentId: null, position: 1,
+      title: "방문 기록", body, createdAt: Date.now(), updatedAt: Date.now() }] });
+    if (mobile) {
+      await page.goto(env.url);
+      await expect(page.locator(".mh")).toBeVisible();
+      await goApp(page, "메모", "notes");
+      await appView(page, "notes").getByText("방문 기록", { exact: true }).tap();
+    } else {
+      await ready(page);
+      await page.locator(dock("메모")).click();
+      await item(page, "방문 기록").click();
+    }
+    const image = page.locator(".note-rich img.note-image");
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(960);
+    await image.scrollIntoViewIfNeeded();
+    const offset = () => page.locator(".note-scroll").evaluate((el) => el.scrollTop);
+    const before = await offset();
+    expect(before).toBeGreaterThan(0);
+    if (mobile) await image.tap(); else await image.click();
+    const viewer = page.getByRole("dialog", { name: "상반기 방문자 수" });
+    await expect(viewer.locator(".viewer-image-box[data-ready] img")).toHaveAttribute("src", new URL(url, env.url).href);
+    const zoom = viewer.locator(".viewer-zoom");
+    const fit = await zoom.innerText();
+    await viewer.getByRole("button", { name: "확대", exact: true }).click();
+    await expect(zoom).not.toHaveText(fit);
+    await shot(page, mobile ? "note-image-mobile" : "note-image-desktop");
+    if (mobile) await viewer.getByRole("button", { name: "닫기" }).tap(); else await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect.poll(offset).toBe(before);
+    if (!mobile) await expect(page.locator("#note-body")).toBeFocused();
+    expect((await saved(page)).items.find((note: Seed) => note.id === "n-visit").body).toBe(body);
+    expect(errors).toEqual([]);
+  });
+});
 
 test("메모 창: 붙여 넣은 그림은 서버에 올려 본문에 넣고, Mermaid 코드 블록은 다이어그램으로 그린다", async ({ page, context }) => {
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));

@@ -20,6 +20,7 @@ export * from "./summary.js";
 export { testRemoteConnection, normalizeRemoteUrl } from "./connection.js";
 
 export * from "./text.js";
+export { literalOffset } from "./passage.js";
 export * from "./redact.js";
 export * from "./vector.js";
 export * from "./chunk.js";

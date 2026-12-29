@@ -7,6 +7,47 @@ import { FAKE_DIMS, FAKE_MODEL, engine, fakeVector, indexAll } from "./semantic-
 const search = (query: string, extra: Partial<SearchRequest> = {}): SearchRequest => ({ query, mode: "hybrid", filters: {}, limit: 10, ...extra });
 const withVector = (query: string, key: string, extra: Partial<SearchRequest> = {}) => search(query, { queryVector: encodeVector(fakeVector(query)), modelKey: key, ...extra });
 
+describe("본문 구절과 수량", () => {
+  test("간격이 제목에 반복돼도 본문 수량과 가까운 설명을 찾아 해당 줄을 보여 준다", async () => {
+    const { port, index } = engine();
+    port.put(
+      { id: "n-step", title: "촬영 순서", body: "# 준비\n\n카메라를 고정한다.\n\n## 한 바퀴\n물체를 15도씩 회전시킨다." },
+      { id: "n-layout", title: "간격과 여백", body: "버튼 간격과 행 간격, 상하 간격을 정한다." },
+      { id: "n-temp", title: "온도", body: "보관 간격: 15°C에서 30분" },
+      { id: "n-wide", title: "넓은 각도", body: "115도씩 회전한다." },
+    );
+    for (const query of ["15°", "15 도씩", "15도 간격"]) {
+      const result = await index.search(search(query));
+      expect(result.items[0]?.noteId).toBe("n-step");
+      expect(result.items[0]?.matches[0]).toMatchObject({ lineStart: 6, snippet: "물체를 15도씩 회전시킨다." });
+    }
+    expect((await index.search(search("15도"))).items.map(item => item.noteId)).toEqual(["n-step"]);
+    expect((await index.search(search("15°", { filters: { project: "other" } }))).items).toHaveLength(0);
+  });
+
+  test("단위 환산은 값과 단위가 모두 같은 경우에만 적용하고 수정된 본문을 즉시 반영한다", async () => {
+    const { port, index } = engine();
+    port.put({ id: "n-unit", title: "유지 시간", body: "대기 1800초, 예상 20,000개, 폭 2.5미터, 비율 35%" },
+      { id: "n-near", title: "참고", body: "대기 30초, 2개, 250mm, 비율 135%" });
+    for (const q of ["30분", "2만 개", "250cm", "35 퍼센트"]) {
+      expect((await index.search(search(q))).items.map(item => item.noteId)).toEqual(["n-unit"]);
+    }
+    port.put({ id: "n-unit", body: "항상 켬" });
+    expect((await index.search(search("30분"))).items).toHaveLength(0);
+  });
+
+  test("같은 문단의 다른 표현을 찾고, 멀리 흩어진 단어 및 가려진 값과 구분한다", async () => {
+    const { port, index } = engine();
+    port.put({ id: "n-split", title: "검토", body: "사진 보관\n" + "다른 이야기. ".repeat(40) + "키우기" },
+      { id: "n-together", title: "뷰어 조작", body: "## 상세\n이미지 확대 · 비밀번호: hunter2" });
+    const result = await index.search(search("사진만 키우기"));
+    expect(result.items[0]?.noteId).toBe("n-together");
+    expect(result.items[0]?.matches[0]?.snippet).toContain("이미지 확대");
+    expect(JSON.stringify(result)).not.toContain("hunter2");
+    expect((await index.search(search("사진만 키우기", { mode: "keyword" }))).items.some(item => item.noteId === "n-together")).toBeFalse();
+  });
+});
+
 describe("답이 없는 질의와 관련이 낮은 결과", () => {
   test("색인에 없는 것을 물으면 결과를 채우지 않고, 뜻으로는 맞지 않는데 낱말로 걸린 글에는 관련이 낮을 수 있다고 붙인다", async () => {
     const { port, index } = engine();

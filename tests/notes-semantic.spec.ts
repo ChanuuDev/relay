@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { dock, graph, openGraph, settled, win } from "./graph-helpers";
 import { cli, env, freePort, launch, ready, root, shot, stop, useRelayServer } from "./web-helpers";
+import { appView, goApp, phone, watchErrors } from "./mobile-helpers";
 
 // 메모 의미 검색을 화면에서 본다. 임베딩 서버는 뜻을 흉내 내는 테스트용 서버(tests/support/fake-embedder.ts)를 쓴다.
 useRelayServer();
@@ -24,6 +25,78 @@ const NOTES = [
 const bundled = path.join(root, "node_modules", "bun", "bin", process.platform === "win32" ? "bun.exe" : "bun");
 const bun = existsSync(bundled) ? bundled : "bun";
 const fake = path.join(root, "tests", "support", "fake-embedder.ts");
+
+const checkpoints = Array.from({ length: 36 }, (_, at) => `### 점검 ${at + 1}\n\n회전축의 위치와 좌우 대칭을 확인합니다.`).join("\n\n");
+const rotations = [
+  note("n-angle", "고개 회전 점검", `${checkpoints}\n\n## 회전 간격\n\n좌우로 **10도씩** 돌려 옷깃과 머리 모양을 비교합니다.`, 1),
+  note("n-camera", "카메라 위치", "카메라는 10도씩 위로 옮겨서 촬영합니다.", 2),
+];
+
+test("본문 발췌: 일치어를 강조하고 서식·Markdown에서 해당 문단으로 이동한다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const file = { ...note("n-log", "점검.txt", `${checkpoints}\n\n장치 등록 비밀번호: 예시문구`, 30), file: { format: "text" } };
+  await indexed([...rotations, file, note("n-literal", "갱신 순서", "먼저 sync를 실행합니다.", 3),
+    ...Array.from({ length: 12 }, (_, i) => note(`n-related-${i}`, `변경 기록 ${i + 1}`, "밀린 작업을 재처리하고 동기화합니다.", 4 + i))]);
+  await ready(page);
+  await page.locator(dock("메모")).click();
+  const notes = page.locator(win("notes"));
+  const input = notes.locator("#notes-search");
+  await input.fill("10도씩");
+  const hit = notes.getByRole("list", { name: "검색 결과" }).getByRole("button", { name: /고개 회전 점검/ });
+  await expect(hit.locator("mark")).toHaveText("10도씩");
+  await expect(hit.locator(".notes-result-snippet")).toContainText("돌려 옷깃");
+  await hit.click();
+  const rich = notes.locator(".note-find-current");
+  await expect(rich).toHaveText("10도씩");
+  await expect(rich).toBeInViewport({ ratio: 1 });
+  await expect(notes.getByLabel("찾을 말")).not.toBeFocused();
+  await shot(notes, "body-search");
+  await notes.getByRole("button", { name: "찾기 닫기" }).click();
+  await expect(rich).toHaveCount(0);
+  await notes.getByRole("button", { name: "Markdown", exact: true }).click();
+  await notes.locator(".note-scroll").evaluate((element) => { element.scrollTop = 0; });
+  await hit.click();
+  await expect(notes.locator(".note-source-mirror mark[data-current]")).toBeInViewport({ ratio: 1 });
+  await expect(notes.locator("#note-body")).toHaveValue(rotations[0]!.body);
+  await input.fill("sync");
+  const related = notes.getByRole("region", { name: "관련 메모" });
+  await expect(related.locator(".notes-result")).toHaveCount(12);
+  await expect(related.locator(".notes-result", { hasText: "갱신 순서" })).toHaveCount(0);
+  await related.locator(".notes-result").first().click();
+  await expect(notes.locator(".note-source-mirror mark[data-current]")).toHaveText(/밀린 작업/);
+  await input.fill("장치 등록");
+  const log = notes.getByRole("list", { name: "검색 결과" }).getByRole("button", { name: /점검\.txt/ });
+  await expect(log).toContainText("[가림]");
+  await expect(log).not.toContainText("예시문구");
+  await log.click();
+  await expect(notes.locator(".note-code .viewer-line").last()).toBeInViewport({ ratio: 1 });
+  await expect(notes.getByLabel("파일 내용")).not.toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test.describe("모바일 메모", () => {
+  test.use(phone(360, 760));
+  test("본문 발췌: 검색어와 일치한 문단으로 이동하고 뒤로 가면 검색어를 복원한다", async ({ page }) => {
+    const errors = watchErrors(page);
+    await indexed(rotations);
+    await page.goto(env.url);
+    await expect(page.locator(".mh")).toBeVisible();
+    await goApp(page, "메모", "notes");
+    const notes = appView(page, "notes");
+    const input = notes.getByLabel("메모 검색");
+    await input.fill("10도씩");
+    const hit = notes.getByRole("button", { name: /고개 회전 점검/ });
+    await expect(hit.locator("mark")).toHaveText("10도씩");
+    await shot(page, "body-search-mobile");
+    await hit.tap();
+    await expect(notes.locator(".note-find-current")).toBeInViewport({ ratio: 1 });
+    await expect(notes.getByLabel("찾을 말")).not.toBeFocused();
+    await shot(page, "body-search-mobile-passage");
+    await page.evaluate(() => history.back());
+    await expect(input).toHaveValue("10도씩");
+    expect(errors).toEqual([]);
+  });
+});
 
 /** 임베딩 서버를 띄우고, 메모와 임베딩 설정을 저장소에 넣은 뒤 Relay 서버를 다시 띄운다. 색인 워커가 모든 메모를 색인할 때까지 기다린다. */
 async function indexed(items = NOTES) {
@@ -76,6 +149,7 @@ test("의미 검색: 낱말이 달라도 뜻이 가까운 메모를 검색 결�
   // 눌러서 연다.
   await related.locator(".notes-result", { hasText: "증분 동기화 설계" }).click();
   await expect(page.getByLabel("제목", { exact: true })).toHaveValue("증분 동기화 설계");
+  await expect(notes.locator(".note-find-current")).toContainText("밀린 변경을 다시 받아");
   await search.fill("");
 
   // 그래프: 뜻이 가까운 두 메모가 「뜻이 가까움」 선으로 이어지고, 발견 패널이 근거 절과 함께 제안한다.

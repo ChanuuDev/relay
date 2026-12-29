@@ -14,16 +14,16 @@ import { AppAi } from "./app-ai";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { AppIcon } from "../desktop/app-icons";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
-import { openSketch, SketchButton } from "./sketch";
-import { documentPaper } from "../../lib/sketch-document";
+import { SketchButton } from "./sketch";
 import { NoteDocument } from "./note-editor";
+import { ChatPictures } from "./chat-lightbox";
 import { NoteFileView, fileLabel, isFileNote, noteIcon, type FileNote } from "./note-file-view";
 import { SplitView, saveSize, savedSize } from "../desktop/split-view";
 import {
   childMap, exportNotes, importNotes, isWithin, labelOf, memoReference, noteCounts, pathOf, previewOf, search, targetFolder, useNotes, visibleRows,
   type Folder, type Item, type Items, type Note, type NotesStatus, type NotesSync, type Row,
 } from "../../lib/notes";
-import { FALLBACK_TEXT, useNoteSearch } from "../../lib/semantic";
+import { bodyExcerpt, FALLBACK_TEXT, matchedPassage, useNoteSearch, type NotePassage } from "../../lib/semantic";
 import { useNoteAlert } from "../../lib/note-images";
 import { blobUrl, isFileDrag, notesOfFiles, textFailure } from "../../lib/note-files";
 import { formatSize } from "../../lib/files";
@@ -191,7 +191,12 @@ export function NotesWindow() {
     setQuery("");
     setPane("tree");
   }
-  function open(id: string) {
+  // 클릭한 시점에만 이동한다. 다른 탭에서 돌아올 때나 본문을 수정할 때는 다시 움직이지 않는다.
+  const [passage, setPassage] = useState<NotePassage>();
+  useEffect(() => { if (passage) setPassage(undefined); }, [passage]);
+  function open(id: string, match?: NotePassage) {
+    setPassage(match);
+    if (match) closeGraph(true);
     if (mobile && id === selected) setQuery("");
     select(id);
     if (useNotes.getState().items[id]?.kind === "note") setPane("content");
@@ -453,6 +458,7 @@ export function NotesWindow() {
     </div>;
 
   return <Window id="notes" bodyClassName="notes-body" header={mobile ? null : <WindowTitleBar id="notes" icons={tools} />}>
+    <ChatPictures menu={!mobile} />
     <AppAi app="notes" context={current && {
       label: (current.kind === "folder" ? "폴더 · " : "메모 · ") + labelOf(current),
       info: (current.kind === "folder" ? "선택한 폴더 ID " : "선택한 메모 ID ") + current.id,
@@ -499,7 +505,7 @@ export function NotesWindow() {
               onOpen={(id, back) => { closeGraph(true); open(id); setGraphReturn(back ?? null); setArrive(true); }}
               onOpenSession={openSession} />
           : current?.kind === "note"
-          ? <NoteEditor key={current.id} note={current} items={items} onBack={() => setPane("tree")} onGraph={toGraph} onOpen={open}
+          ? <NoteEditor key={current.id} note={current} passage={passage} items={items} onBack={() => setPane("tree")} onGraph={toGraph} onOpen={open}
               onCopyId={() => void copyReference(current.id)} onMenu={(left, top) => openMenu("item", current.id, left, top)} />
           : mobile
           ? <MobileFolder id={selected} items={items} childrenHere={tree.map.get(selected) ?? []} counts={tree.notes} scroll={scroll.current}
@@ -874,28 +880,64 @@ function RenameField({ item }: { item: Item }) {
     onBlur={(event) => finish(event.currentTarget.value, false)} />;
 }
 
-function SearchResults({ items, query, selected, onOpen }: { items: Items; query: string; selected: string | null; onOpen: (id: string) => void }) {
+function Excerpt({ text, terms }: { text: string; terms: string[] }) {
+  const lower = text.toLocaleLowerCase("ko-KR");
+  const term = terms.find((word) => word && lower.includes(word.toLocaleLowerCase("ko-KR")));
+  const at = term ? lower.indexOf(term.toLocaleLowerCase("ko-KR")) : -1;
+  return <span className="notes-result-snippet">{term
+    ? <>{text.slice(0, at)}<mark>{text.slice(at, at + term.length)}</mark>{text.slice(at + term.length)}</>
+    : text}</span>;
+}
+
+function SearchResults({ items, query, selected, onOpen }: { items: Items; query: string; selected: string | null; onOpen: (id: string, passage?: NotePassage) => void }) {
   const mobile = useMobileApp() !== null;
-  const results = useMemo(() => search(items, query), [items, query]);
+  const direct = useMemo(() => search(items, query).map((item) => ({ item, match: item.kind === "note" ? bodyExcerpt(item.body, query) : undefined })), [items, query]);
   // 글자가 그대로 든 메모는 바로 보이고, 낱말 순위와 뜻으로 찾은 다른 메모는 입력이 멎으면 서버에 물어 그 아래에 보탠다.
-  const { result, loading } = useNoteSearch(query);
-  const found = useMemo(() => new Set(results.map((item) => item.id)), [results]);
-  const related = (result?.items ?? []).filter((item) => !found.has(item.noteId) && items[item.noteId]?.kind === "note");
+  const { result: response, loading } = useNoteSearch(query);
+  const result = response?.query === query.trim().replace(/\s+/g, " ") ? response : null;
+  const found = useMemo(() => new Set(direct.map(({ item }) => item.id)), [direct]);
+  const results = useMemo(() => {
+    if (!result) return direct;
+    const rank = new Map(result.items.map((item, at) => [item.noteId, at]));
+    // 폴더는 맨 앞에 남기고, 서버가 매긴 순위가 없는 메모끼리는 원래 순서(최근순)를 지킨다.
+    const order = (item: Item) => item.kind === "folder" ? -1 : rank.get(item.id) ?? rank.size;
+    return [...direct].sort((a, b) => order(a.item) - order(b.item));
+  }, [direct, result]);
+  const related = (result?.items ?? []).filter((item) => !found.has(item.noteId) && items[item.noteId]?.kind === "note").slice(0, 20);
   const heading = result?.searchMode === "hybrid" || result?.searchMode === "semantic" ? "뜻이 가까운 메모" : "관련 메모";
   // 두 목록이 함께 있으면 그 사이 경계를 위아래로 끌어 아래 칸의 높이를 바꾼다. 끌기 전(null)에는 아래 칸이 내용만큼만 차지한다.
   const split = results.length > 0 && related.length > 0;
   const [height, setHeight] = useState<number | null>(() => savedSize(RELATED_SIZE) ?? null);
   const list = useRef<HTMLUListElement>(null), pane = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [query]);
+  // 같은 검색어에 대해 서버 순위가 도착하면 화면에 보이는 행만 새 자리로 옮긴다.
+  const positions = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const before = positions.current, next = new Map<string, number>();
+    positions.current = next;
+    const root = list.current;
+    if (!root || reduced() || root.scrollTop) return;
+    for (const row of Array.from(root.querySelectorAll("li"))) {
+      if (row.offsetTop - root.offsetTop > root.scrollTop + root.clientHeight) break;
+      const id = row.dataset.id!;
+      const y = row.offsetTop;
+      next.set(id, y);
+      const previous = before.get(id);
+      if (result && previous !== undefined && previous !== y) row.animate([{ transform: `translateY(${previous - y}px)` }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+    }
+  }, [results, result]);
   return <>
+    <span className="sr-only" role="status">{loading ? "관련 메모를 찾고 있습니다." : `일치 ${results.length}개, 관련 메모 ${related.length}개`}</span>
     {results.length > 0
       ? <ul ref={list} className="notes-results" aria-label="검색 결과" style={split ? { minHeight: RESULTS_MIN } : undefined}>
-        {results.map((item) => {
+        {results.map(({ item, match }) => {
           const path = pathOf(items, item.parentId).map((folder) => folder.name).join(" › ");
-          return <li key={item.id}>
-            <button type="button" className="notes-result" aria-current={item.id === selected || undefined} onClick={() => onOpen(item.id)}>
+          return <li key={item.id} data-id={item.id}>
+            <button type="button" className="notes-result" aria-current={item.id === selected || undefined}
+              onClick={() => onOpen(item.id, match)}>
               {item.kind === "folder" ? <FolderIcon className="tree-icon" data-kind="folder" aria-hidden="true" /> : (() => { const Icon = noteIcon(item); return <Icon className="tree-icon" aria-hidden="true" />; })()}
               <span className="notes-result-text"><span className="tree-label">{labelOf(item)}</span>{!mobile && <span className="notes-result-path">{path || "최상위"}</span>}
-                {mobile && item.kind === "note" && <span className="notes-result-path">{previewOf(item)}</span>}</span>
+                {match && <Excerpt text={match.snippet} terms={[match.text]} />}</span>
             </button>
             {mobile && <button type="button" className="m-found-path" onClick={() => {
               if (selected === item.parentId) setNoteQuery(""); else useNotes.getState().select(item.parentId);
@@ -906,16 +948,19 @@ function SearchResults({ items, query, selected, onOpen }: { items: Items; query
       : !related.length && !loading && <div className="notes-tree-empty" role="status">‘{query.trim()}’와 일치하는 메모가 없습니다.</div>}
     {split && <RelatedHandle label={heading} list={list} pane={pane} height={height} onResize={setHeight} />}
     {related.length > 0 && <section ref={pane} id={RELATED_ID} className="notes-related" aria-label="관련 메모" data-fill={split ? undefined : ""}
-      style={split ? { minHeight: RELATED_MIN, ...(height === null ? {} : { height }) } : undefined}>
+      style={split ? { minHeight: RELATED_MIN, ...(height !== null ? { height } : related.length > 6 || mobile ? { maxHeight: "55%" } : {}) } : undefined}>
       <h3><Sparkles aria-hidden="true" />{heading}</h3>
       <ul className="notes-results">
         {related.map((item) => <li key={item.noteId}>
-          <button type="button" className="notes-result" data-related="" aria-current={item.noteId === selected || undefined} onClick={() => onOpen(item.noteId)}>
+          <button type="button" className="notes-result" data-related="" aria-current={item.noteId === selected || undefined} onClick={() => {
+            const note = items[item.noteId];
+            if (note?.kind === "note") onOpen(item.noteId, matchedPassage(note.body, item.matches[0]));
+          }}>
             <FileText className="tree-icon" aria-hidden="true" />
             <span className="notes-result-text">
               <span className="tree-label">{item.title}</span>
               <span className="notes-result-path">{item.path || "최상위"}{item.matches[0]?.headingPath ? ` · ${item.matches[0].headingPath.split(" > ").pop()}` : ""}{item.weak ? " · 관련이 낮을 수 있음" : ""}</span>
-              {item.matches[0]?.snippet && <span className="notes-result-snippet">{item.matches[0].snippet}</span>}
+              {item.matches[0]?.snippet && <Excerpt text={item.matches[0].snippet} terms={[query.trim(), ...item.terms]} />}
             </span>
           </button>
         </li>)}
@@ -1017,34 +1062,34 @@ function BackButton({ onBack, onGraph }: { onBack: () => void; onGraph?: () => v
     : <Button type="button" variant="ghost" size="xs" className="notes-back" onClick={onBack}><ChevronLeft aria-hidden="true" />목록</Button>;
 }
 
-interface NoteEditorProps { note: Note; items: Items; onBack: () => void; onGraph?: () => void; onOpen: (id: string) => void; onCopyId: () => void; onMenu: (left: number, top: number) => void }
+interface NoteEditorProps { note: Note; passage?: NotePassage; items: Items; onBack: () => void; onGraph?: () => void; onOpen: (id: string) => void; onCopyId: () => void; onMenu: (left: number, top: number) => void }
 function NoteEditor(props: NoteEditorProps) { return useMobileApp() ? <MobileNoteEditor {...props} /> : <DesktopNoteEditor {...props} />; }
 
-const notePaper = () => documentPaper(document.querySelector<HTMLElement>(".note-editor .note-scroll")!);
-
 /** 모바일의 메모: 유형·제목·수정일이 본문과 함께 구르고, 서식 도구는 고치는 동안에만 아래에 나온다. */
-function MobileNoteEditor({ note, onBack, onGraph }: NoteEditorProps) {
+function MobileNoteEditor({ note, passage, onBack, onGraph }: NoteEditorProps) {
   const editing = useEditing();
+  const sketch = useRef<() => void>(null);
   return <div className="note-editor" data-editing={editing ? "" : undefined}>
     {onGraph && <div className="notes-content-bar"><BackButton onBack={onBack} onGraph={onGraph} /></div>}
-    {isFileNote(note) ? <NoteFileView note={note} />
-      : <NoteDocument note={note} lead={<NoteKind note={note} />} under={<NoteWhere note={note} />}
+    {isFileNote(note) ? <NoteFileView note={note} passage={passage} />
+      : <NoteDocument note={note} passage={passage} sketchRef={sketch} lead={<NoteKind note={note} />} under={<NoteWhere note={note} />}
           tools={(tools) => <NoteView tools={{ ...tools, find: () => { closePanel(); tools.find(); } }}
-            onSketch={() => { closePanel(); openSketch({ name: note.title, background: notePaper }); }} />} />}
+            onSketch={() => { closePanel(); sketch.current?.(); }} />} />}
   </div>;
 }
 
-function DesktopNoteEditor({ note, items, onBack, onGraph, onOpen, onCopyId, onMenu }: NoteEditorProps) {
+function DesktopNoteEditor({ note, passage, items, onBack, onGraph, onOpen, onCopyId, onMenu }: NoteEditorProps) {
+  const sketch = useRef<() => void>(null);
   return <div className="note-editor">
     <div className="notes-content-bar" onContextMenu={barMenu(onMenu)}>
       <BackButton onBack={onBack} onGraph={onGraph} />
       <Crumbs items={items} parentId={note.parentId} onOpen={onOpen} />
       <time className="note-time" dateTime={new Date(note.updatedAt).toISOString()}>{dateFormat.format(note.updatedAt)}</time>
-      {!isFileNote(note) && <SketchButton name={note.title} background={notePaper} />}
+      {!isFileNote(note) && <SketchButton onOpen={() => sketch.current?.()} />}
       <AgendaButton key={note.id} target={{ kind: "note", id: note.id, title: labelOf(note) }} />
       <CopyIdButton kind="note" onCopy={onCopyId} />
     </div>
-    {isFileNote(note) ? <NoteFileView note={note} /> : <NoteDocument note={note} />}
+    {isFileNote(note) ? <NoteFileView note={note} passage={passage} /> : <NoteDocument note={note} passage={passage} sketchRef={sketch} />}
   </div>;
 }
 
@@ -1085,7 +1130,7 @@ function MobilePath({ current, items }: { current: Item; items: Items }) {
 
 function MobileFolder({ id, items, childrenHere, counts, scroll, query, loading, onOpen, onGraph, onBack, onMenu, onNewNote, onNewFolder, onUpload }: {
   id: string | null; items: Items; childrenHere: Item[]; counts: Map<string, number>; scroll: Map<string | null, number>;
-  query: string; loading: boolean; onOpen(id: string): void; onGraph?: () => void; onBack(): void;
+  query: string; loading: boolean; onOpen(id: string, passage?: NotePassage): void; onGraph?: () => void; onBack(): void;
   onMenu(id: string | null, left: number, top: number): void; onNewNote(): void; onNewFolder(): void; onUpload(): void;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -1105,7 +1150,7 @@ function MobileFolder({ id, items, childrenHere, counts, scroll, query, loading,
         onChange={(event) => setNoteQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setNoteQuery(""); }} /></label>
       {query && <button className="m-text" type="button" onClick={() => setNoteQuery("")}>취소</button>}
     </div>
-    {searching ? <SearchResults items={items} query={query} selected={id} onOpen={(target) => { if (target === id) setNoteQuery(""); else onOpen(target); }} />
+    {searching ? <SearchResults items={items} query={query} selected={id} onOpen={onOpen} />
       : <div key={id} className="m-note-list" ref={list} onContextMenu={(event) => {
         if (event.defaultPrevented) return;
         event.preventDefault();

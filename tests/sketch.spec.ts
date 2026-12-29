@@ -107,7 +107,7 @@ test.describe("모바일 스케치", () => {
     expect(errors).toEqual([]);
   });
 
-  test("메모 제목 위에 버튼을 넣지 않고 상세에서 스케치로 연다", async ({ page }) => {
+  test("메모 제목 위에 버튼을 넣지 않고 상세에서 스케치로 열어 본문에 저장한다", async ({ page }) => {
     const errors = watchErrors(page);
     await openMobile(page);
     await goApp(page, "메모", "notes");
@@ -118,15 +118,32 @@ test.describe("모바일 스케치", () => {
     await shot(page, "sketch-phone-note");
     await expect(button(notes.locator(".note-scroll"), "스케치")).toHaveCount(0, { timeout: 1000 });
     await notes.locator(".note-title").fill("모바일 메모");
+    const body = notes.locator("#note-body");
+    await body.fill("앞뒤");
+    await body.press("Home");
+    await body.press("ArrowRight");
     await openRight(page);
     await right(page).getByRole("button", { name: "스케치로 열기" }).scrollIntoViewIfNeeded();
     await shot(page, "sketch-phone-detail");
     await right(page).getByRole("button", { name: "스케치로 열기" }).tap();
     const sketch = page.locator(".sketch-mobile");
-    await expect(sketch.locator("canvas")).toBeVisible();
+    await expect(sketch.locator("canvas")).toHaveAttribute("data-output-height", "1440");
     await expect(right(page)).not.toHaveAttribute("data-open", "");
-    await button(sketch, "스케치 닫기").tap();
+    await expect(button(sketch, "저장")).toBeDisabled();
+    await expect.poll(() => sketch.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+    const hand = await fingers(page);
+    await hand.down(1, { x: 92, y: 365 });
+    await hand.to({ 1: { x: 172, y: 464 } }, 8);
+    await hand.to({ 1: { x: 315, y: 284 } }, 12);
+    await hand.up(1);
+    await button(sketch, "저장").tap();
+    await expect(sketch).toBeHidden();
     await expect(notes.locator(".note-title")).toHaveValue("모바일 메모");
+    await expect(body.locator("img.note-image")).toBeVisible();
+    const { items } = await api("/api/v1/notes");
+    expect(items).toHaveLength(1);
+    expect(items[0].body).toMatch(/^앞\s+!\[\]\(\/api\/v1\/notes\/images\/[0-9a-f]{64}\)\s+뒤$/);
+    await shot(page, "sketch-phone-note-insert");
     expect(errors).toEqual([]);
   });
 });

@@ -12,6 +12,8 @@ import { renderCode } from "../../lib/highlight";
 import { MAX_TEXT, blobUrl, downloadFile, readBlob } from "../../lib/note-files";
 import { useNoteAlert } from "../../lib/note-images";
 import { fileNameOf, useNotes, type Note, type NoteFile } from "../../lib/notes";
+import type { NotePassage } from "../../lib/semantic";
+import { reduced } from "../../lib/motion";
 
 /** 올린 파일 메모. */
 export type FileNote = Note & { file: NoteFile };
@@ -35,7 +37,7 @@ export function fileLabel(note: FileNote): string {
 }
 
 /** 메모에 올린 파일의 내용. 글·소스 코드는 고칠 수 있는 코드 편집기, 그림과 PDF는 읽기 전용 보기다. 파일 이름(메모 제목)은 어느 형식이든 고칠 수 있다. */
-export function NoteFileView({ note }: { note: FileNote }) {
+export function NoteFileView({ note, passage }: { note: FileNote; passage?: NotePassage }) {
   const { update } = useNotes.getState();
   const Icon = noteIcon(note);
   const readonly = note.file.format !== "text";
@@ -63,7 +65,7 @@ export function NoteFileView({ note }: { note: FileNote }) {
     </div>
   </div>;
   return <div className="note-file" data-format={note.file.format}>
-    {note.file.format === "text" ? <CodeFile note={note} bar={bar} />
+    {note.file.format === "text" ? <CodeFile note={note} bar={bar} passage={passage} />
       : note.file.format === "image" ? <ImageView key={note.file.blob} src={blobUrl(note.file)} name={note.title} toolbar={bar} meta={formatSize(note.file.size)} focusable />
       : <PdfFile key={note.file.blob} name={note.title} file={note.file} bar={bar} />}
   </div>;
@@ -83,7 +85,7 @@ function loadCodePrefs(): CodePrefs {
 
 /** 구문 색을 입힌 코드(아래) 위에 글자가 투명한 입력칸(위)을 같은 글꼴·여백으로 겹친다(파일 탐색기 뷰어의 편집 화면과 같다).
  *  고친 내용은 메모처럼 저장 단추 없이 곧바로 저장소에 남는다. */
-function CodeFile({ note, bar }: { note: FileNote; bar: (tools: ReactNode) => ReactNode }) {
+function CodeFile({ note, bar, passage }: { note: FileNote; bar: (tools: ReactNode) => ReactNode; passage?: NotePassage }) {
   const { update } = useNotes.getState();
   const content = useRef<HTMLDivElement>(null);
   const language = codeLanguage(note.title);
@@ -95,6 +97,15 @@ function CodeFile({ note, bar }: { note: FileNote; bar: (tools: ReactNode) => Re
   });
   const deferred = useDeferredValue(note.body);
   const rendered = useMemo(() => renderCode(deferred, language?.language ?? "plaintext"), [deferred, language?.language]);
+  useLayoutEffect(() => {
+    const scroller = content.current;
+    if (!passage || !scroller) return;
+    const row = scroller.querySelector<HTMLElement>(`.viewer-line:nth-child(${passage.line})`);
+    if (!row) return;
+    scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3;
+    const color = getComputedStyle(row).getPropertyValue("--find-current").trim();
+    row.animate([{ backgroundColor: color }, { backgroundColor: color, offset: .6 }, { backgroundColor: "transparent" }], { duration: 2000, easing: reduced() ? "steps(1, end)" : "linear" });
+  }, [passage]);
   const stats = useMemo(() => ({ lines: deferred.length ? deferred.split("\n").length : 0, chars: deferred.length }), [deferred]);
   async function copyAll() {
     try { await navigator.clipboard.writeText(note.body); useNoteAlert.getState().say("내용을 복사했습니다."); }

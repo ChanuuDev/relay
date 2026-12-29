@@ -47,7 +47,7 @@ const placeholderAt = (state: EditorState, ids: object[]) => uploadKey.getState(
 
 /** 붙여 넣은 그림은 저마다 제 줄(문단)에 놓는다. 줄 맨 앞(빈 줄 포함)이면 그 줄 위, 줄 끝이면 그 줄 아래, 가운데면 줄을 나눠 그 사이다.
  *  커서가 그 자리에 있었으면 그림 다음 줄로 옮겨 이어 쓰게 한다(그림이 선택된 채 남아 다음 글자에 덮이지 않게). */
-function placeImages(state: EditorState, at: number, urls: string[], ids: object[]) {
+export function placeImages(state: EditorState, at: number, urls: string[], ids: object[]) {
   const tr = state.tr.setMeta(uploadKey, { remove: ids } satisfies UploadAction);
   if (!urls.length) return tr;
   const { schema } = state;

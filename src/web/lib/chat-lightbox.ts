@@ -2,11 +2,11 @@ import { create } from "zustand";
 import { say } from "./feedback";
 
 /** 크게 볼 그림 한 장. */
-export type Picture = { src: string; name: string; draft?: string | null };
+export type Picture = { src: string; name: string; draft?: string | null; origin?: "note" };
 /** 채팅에서 이미지를 오른쪽 클릭했을 때 띄우는 팝오버 정보. */
 export type PictureMenu = { picture: Picture; x: number; y: number };
 
-/** 채팅에서 크게 보는 그림. 답 속의 그림과 올린 그림이 함께 쓴다. */
+/** 채팅과 메모에서 크게 보는 그림. */
 export const useLightbox = create<{ picture: Picture | null; show(picture: Picture): void; close(): void }>((set) => ({
   picture: null,
   show(picture) { useImageMenu.getState().close(); set({ picture }); },

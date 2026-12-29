@@ -1313,8 +1313,8 @@ body[data-window-dragging] .browser-frame { pointer-events: none; }
 .note-source-mirror mark[data-current] { background: var(--find-current); box-shadow: 0 0 0 1px var(--find-edge); }
 
 /* 본문 안에서 찾기(Ctrl/⌘+F): 본문 영역 위 오른쪽에 뜨는 유리 알약. 찾은 곳은 옅은 노랑, 지금 결과는 주황(두 보기 같음). */
-:is(.note-editor, .git-diff) { --find-match: rgba(255, 204, 0, .32); --find-current: rgba(255, 149, 0, .46); --find-edge: rgba(232, 122, 0, .55); --find-ring: rgba(255, 149, 0, .38); }
-.dark :is(.note-editor, .git-diff) { --find-match: rgba(255, 214, 10, .2); --find-current: rgba(255, 159, 10, .46); --find-edge: rgba(255, 176, 56, .6); --find-ring: rgba(255, 159, 10, .36); }
+:is(.note-editor, .notes-results, .git-diff) { --find-match: rgba(255, 204, 0, .32); --find-current: rgba(255, 149, 0, .46); --find-edge: rgba(232, 122, 0, .55); --find-ring: rgba(255, 149, 0, .38); }
+.dark :is(.note-editor, .notes-results, .git-diff) { --find-match: rgba(255, 214, 10, .2); --find-current: rgba(255, 159, 10, .46); --find-edge: rgba(255, 176, 56, .6); --find-ring: rgba(255, 159, 10, .36); }
 .note-frame { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .note-find { position: absolute; z-index: 6; top: 10px; right: 18px; display: flex; align-items: center; gap: 1px; width: min(400px, calc(100% - 36px)); height: 38px;
   padding: 0 5px 0 13px; border-radius: var(--radius-control); cursor: text; color: var(--foreground);
@@ -1400,6 +1400,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .note-prose hr { margin: 1.3em 0; border: 0; border-top: 1px solid var(--border); }
 .note-prose hr.ProseMirror-selectednode { border-top-color: var(--notes-accent); }
 .note-prose img { max-width: 100%; }
+.note-rich img:not(a img, .note-image-uploading img, .note-diagram-preview img) { cursor: zoom-in; }
 /* 메모 그림: 글줄 안에 놓여 배지 여러 장이 한 줄에 선다. 화면 캡처처럼 큰 그림만 테두리를 두르고, 고르면 강조색 테두리가 둘린다 */
 .note-prose img.note-image { display: inline-block; height: auto; vertical-align: middle; border-radius: 3px; }
 .note-prose img.note-image.is-large { vertical-align: bottom; margin: .3em 0; border-radius: 10px; background: var(--muted);
@@ -3454,7 +3455,13 @@ form.files-path { flex: 1; min-width: 0; }
 .notes-related h3 svg { width: 12px; height: 12px; color: var(--notes-accent, var(--primary)); }
 .notes-result[data-related] { align-items: flex-start; }
 .notes-result[data-related] .tree-icon { margin-top: 2px; }
-.notes-result-snippet { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: var(--fs-10); line-height: 1.5; color: var(--muted-foreground); overflow-wrap: anywhere; white-space: normal; }
+.notes-result-snippet { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); overflow-wrap: anywhere; white-space: normal; }
+.notes-result-snippet mark { color: var(--foreground); background: var(--find-match); border-radius: 3px; }
+.mobile .notes-result-snippet { font-size: var(--fs-13); }
+@media (prefers-reduced-motion: no-preference) {
+  .notes-result-snippet, .notes-related { animation: notes-match-in .16s ease-out; }
+  @keyframes notes-match-in { from { opacity: 0; transform: translateY(3px); } }
+}
 .notes-related-note { margin: 8px 12px 4px; font-size: var(--fs-10); line-height: 1.5; color: var(--muted-foreground); }
 .graph-suggest-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .graph-suggest-actions > [data-slot="button"]:not(.graph-suggest-link) { height: 22px; margin: 2px -2px -2px 0; padding: 0 7px; gap: 4px; border-radius: 999px; font-size: 10.5px; color: var(--glass-text-muted); }

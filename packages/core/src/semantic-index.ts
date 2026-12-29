@@ -3,6 +3,7 @@ import { MAX_NAME, labelOf, plainLine, type NoteItem } from "./notes.js";
 import { CHUNK_VERSION, MAX_CHUNKS, chunkInput, chunkNote, headingAt, headingOf, type Chunk, type ChunkContext, type DocStatus } from "./chunk.js";
 import { redactSecrets } from "./redact.js";
 import { exactIntent, lexicalIndex, lexicalRank, lowerText, queryTerms, tagsOf, type LexicalHit, type LexicalIndex } from "./text.js";
+import { quantityOnly, rankPassages, type PassageHit } from "./passage.js";
 import { decodeVector, dot } from "./vector.js";
 import { FLOOR_MIN_CHUNKS, floorFrom } from "./embedding.js";
 import {
@@ -508,11 +509,20 @@ export class SemanticIndex {
     for (const [id, near] of similar) if (near.score >= floor && allowed(view.docs.get(id)!)) semantic.set(id, near);
     // 낱말: 질의의 낱말을 충분히 담지 못한 글은 뺀다(뜻으로도 맞은 글과 질의가 구절째 든 글은 남긴다). 남은 것 가운데 가장 높은 점수를 1로 다시 맞춘다.
     // 뜻으로 맞은 글이 있으면 낱말로만 걸린 글에 더 많이 요구하고, 의미 검색을 하지 못했으면 낱말 점수가 가장 높은 몇 개는 포함율과 상관없이 남긴다.
+    const passages = request.mode === "hybrid" ? rankPassages(this.lexical(view), request.query) : new Map<string, PassageHit>();
+    const measured = request.mode === "hybrid" && quantityOnly(request.query);
     const keyword = new Map<string, LexicalHit>();
     const gate = semantic.size ? COVERAGE_ALONE : COVERAGE_LEXICAL;
-    const candidates = [...usable].filter(([id]) => { const doc = view.docs.get(id); return doc !== undefined && allowed(doc); })
+    const candidates = [...usable].filter(([id]) => { const doc = view.docs.get(id); return doc !== undefined && allowed(doc) && (!measured || passages.get(id)?.quantity); })
       .sort((a, b) => b[1].score - a[1].score || (a[0] < b[0] ? -1 : 1));
     candidates.forEach(([id, hit], at) => { if (hit.phrase || semantic.has(id) || hit.coverage >= gate || (!searched && at < KEEP_LEXICAL)) keyword.set(id, hit); });
+    // 띄어 쓴 수량과 동의어는 원문 비교에서 빠질 수 있다. 한 문단에 충분한 근거가 있을 때만 다시 넣는다.
+    const local = new Set<string>();
+    for (const [id, passage] of passages) {
+      if (!allowed(view.docs.get(id)!)) continue;
+      if ((passage.quantity && passage.score >= 0.45) || (passage.count >= 2 && passage.score >= 0.55)
+        || (passage.count >= 3 && passage.score >= 0.25 && semantic.has(id))) local.add(id);
+    }
     let keywordTop = 0;
     for (const hit of keyword.values()) keywordTop = Math.max(keywordTop, hit.score);
     const literal = exactIntent(request.query) || [...keyword.values()].some((hit) => hit.phrase);
@@ -526,22 +536,42 @@ export class SemanticIndex {
     }
     const states = model ? new Map((await this.port.states(model.key)).map((state) => [state.noteId, state])) : new Map<string, IndexState>();
     const terms = (() => { const { words, raw } = queryTerms(request.query); return [...new Set([...words, ...raw])]; })();
-    const ranked = [...new Set([...keyword.keys(), ...semantic.keys()])].map((id) => {
+    const ranked = [...new Set([...keyword.keys(), ...semantic.keys(), ...local])].map((id) => {
       const doc = view.docs.get(id)!, hit = keyword.get(id), near = similar.get(id);
       const word = hit && keywordTop > 0 ? hit.score / keywordTop : 0;
       const meaning = near && semanticTop > 0 ? Math.max(0, near.score) / semanticTop : 0;
-      const fused = (share * meaning + (1 - share) * word) * statusWeight(doc.meta?.docStatus) * (preferred.has((doc.meta?.project ?? "").toLocaleLowerCase("ko-KR")) ? PREFERRED_WEIGHT : 1);
+      const passage = passages.get(id);
+      // 짧은 메모에서 문장 하나가 잘 맞으면 긴 문서의 여러 절에 흩어진 부분 일치에 덜 밀리게 한다.
+      const focus = 1 / (1 + doc.note.body.length / 10000);
+      const support = passage && local.has(id) && (passage.quantity || semantic.has(id) || !searched || passage.score >= 0.8 || passage.count >= 4)
+        ? passage.score * ((share ? 0.52 : 1.35) * passage.score + 0.4 * focus + (passage.quantity ? 0.32 : 0))
+          + Math.min(0.32, (passage.count - 1) * 0.08) * focus : 0;
+      const phrase = passage?.exact && request.query.length >= 4 ? 0.42 + 0.28 * focus : 0;
+      const combined = share * meaning + (1 - share) * word + support + phrase;
+      const fused = combined * statusWeight(doc.meta?.docStatus) * (preferred.has((doc.meta?.project ?? "").toLocaleLowerCase("ko-KR")) ? PREFERRED_WEIGHT : 1);
       // 질의가 구절째 든 글은 그 글을 찾는 것이므로 맨 앞에 둔다(그런 글끼리는 합친 점수로 줄 세운다).
       // 관련이 낮을 수 있는 결과: 뜻으로는 바닥값에 못 미쳤는데 낱말로 걸린 글, 의미 검색 없이 질의의 낱말을 절반도 담지 못한 글.
-      const weak = !hit?.phrase && (searched ? near !== undefined && !semantic.has(id) : hit !== undefined && hit.coverage < COVERAGE_ALONE);
-      return { doc, order: fused + (hit?.phrase ? 1 : 0), score: hit?.phrase ? 1 : Math.min(1, fused), weak };
+      const weak = !hit?.phrase && !passage?.quantity && (searched ? near !== undefined && !semantic.has(id) : hit !== undefined && hit.coverage < COVERAGE_ALONE);
+      return { doc, order: fused + (hit?.phrase ? 3 : 0), score: hit?.phrase ? 1 : fused, weak };
     }).sort((a, b) => b.order - a.order || b.doc.note.updatedAt - a.doc.note.updatedAt || (a.doc.note.id < b.doc.note.id ? -1 : 1));
 
+    const scale = Math.max(1, ranked.find(row => !keyword.get(row.doc.note.id)?.phrase)?.score ?? 0);
     const items = ranked.slice(0, request.limit).map(({ doc, score, weak }): SearchItem => {
       const id = doc.note.id, lines = doc.note.body.split("\n"), state = states.get(id);
       const stale = semantic.has(id) && this.stateOf(doc, state, now) !== "ready";
       const matches: SearchMatch[] = [];
+      const passage = passages.get(id);
+      if (passage && passage.at >= 0 && (local.has(id) || passage.exact)) {
+        const line = doc.note.body.slice(0, passage.at).split("\n").length;
+        const masked = redactSecrets(doc.note.body).text.split("\n")[line - 1] ?? "";
+        const plain = plainLine(masked).replace(/\s+/g, " ");
+        const focus = passage.at - doc.note.body.lastIndexOf("\n", passage.at) - 1;
+        const from = Math.max(0, Math.min(plain.length - 210, focus - 45));
+        const snippet = (from ? "…" : "") + plain.slice(from, from + 210) + (plain.length > from + 210 ? "…" : "");
+        if (snippet) matches.push({ headingPath: headingAt(doc.note.body, line), lineStart: line, lineEnd: line, snippet });
+      }
       for (const { row, score: similarity } of semantic.get(id)?.rows.slice(0, 2) ?? []) {
+        if (matches.length >= 2) break;
         let start = row.lineStart, end = row.lineEnd, heading = row.headingPath;
         if (stale) {
           // 색인 뒤에 본문이 바뀌었다: 옛 줄 번호를 믿지 않고, 같은 소제목의 절을 지금 본문에서 다시 찾는다. 없으면 이 절은 보이지 않는다.
@@ -568,7 +598,7 @@ export class SemanticIndex {
       const newer = doc.meta?.docStatus === "superseded" && doc.meta.supersededBy ? view.docs.get(doc.meta.supersededBy) : undefined;
       return { noteId: id, title: labelOf(doc.note), path: doc.path, updatedAt: doc.note.updatedAt, docType: doc.meta?.docType ?? "memo", docStatus: doc.meta?.docStatus ?? null,
         project: doc.meta?.project ?? "", ...(newer ? { supersededBy: { id: newer.note.id, title: labelOf(newer.note), status: newer.meta?.docStatus ?? null } } : {}),
-        score: Math.round(score * 1000) / 1000,
+        score: keyword.get(id)?.phrase ? 1 : Math.round(score / scale * 1000) / 1000,
         scores: { ...(keyword.has(id) ? { keyword: Math.round(keyword.get(id)!.score / (keywordTop || 1) * 1000) / 1000 } : {}), ...(semantic.has(id) ? { semantic: Math.round(semantic.get(id)!.score * 1000) / 1000 } : {}) },
         terms: keyword.get(id)?.terms ?? [], ...(weak ? { weak: true as const } : {}), staleIndex: stale, matches };
     });

@@ -8,6 +8,7 @@ import { CaseSensitive, ChevronDown, ChevronUp, Search, X, type LucideIcon } fro
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { useDesktop } from "../../lib/desktop-store";
 import { enterMenu, exitMenu, reduced } from "../../lib/motion";
+import type { NotePassage } from "../../lib/semantic";
 import { showsPreview } from "./markdown/preview";
 
 /* 메모 본문 안에서 찾기(Ctrl/⌘+F). 서식 보기는 ProseMirror 꾸밈(decoration)으로, Markdown 보기는 원문 칸 뒤에 같은 글을 깐
@@ -177,8 +178,9 @@ export const letterOf = (event: KeyboardEvent) => (/^[a-z]$/i.test(event.key) ? 
 export type NoteFindController = ReturnType<typeof useNoteFind>;
 
 /** 찾기 상태와 동작. 서식 보기는 편집기 플러그인이, Markdown 보기는 이 훅이 결과를 들고 있다. */
-export function useNoteFind({ mode, editor, sourceRef, scrollRef, body }: {
+export function useNoteFind({ mode, editor, sourceRef, scrollRef, body, passage }: {
   mode: "rich" | "source"; editor: Editor | null; sourceRef: RefObject<HTMLTextAreaElement | null>; scrollRef: RefObject<HTMLDivElement | null>; body: string;
+  passage?: NotePassage;
 }) {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -274,6 +276,28 @@ export function useNoteFind({ mode, editor, sourceRef, scrollRef, body }: {
     focusInput.current = true;
   }
   const focusInput = useRef(false);
+  // 목록에서 연 메모는 일치한 본문을 바로 보여 주되, 검색 입력에 초점을 줘 모바일 키보드를 띄우지 않는다.
+  useEffect(() => {
+    if (!passage || (rich && !viewOf(rich))) return;
+    const beforeLine = passage.line > 1 ? body.split("\n", passage.line - 1).join("\n") : "";
+    // 발췌에는 Markdown 기호가 없다. 서식이나 표 칸으로 나뉜 문장은 첫 구절로 좁혀 찾는다.
+    const words = passage.text.split(/\s+/);
+    for (const query of new Set([passage.text, words.slice(0, 3).join(" "), words[0]!])) {
+      const found = rich ? findInDoc(rich.state.doc, query, false) : findInText(body, query, false);
+      if (!found.matches.length) continue;
+      const occurrence = findInText(beforeLine, query, false).matches.length;
+      anchor.current = (found.matches[occurrence] ?? found.matches[0]!).from;
+      generation.current++;
+      setText(query);
+      setCaseSensitive(false);
+      setLeaving(false);
+      setOpen(true);
+      if (rich) rich.view.dispatch(rich.state.tr.setMeta(findKey, { query, caseSensitive: false, anchor: anchor.current, found } satisfies FindMeta));
+      else { setApplied(query); setSourceAt(anchor.current); }
+      setRequest({ flash: true });
+      break;
+    }
+  }, [passage]);
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!focusInput.current || !input) return;

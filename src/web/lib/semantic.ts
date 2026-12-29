@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { IndexStatus, LinkItem, LinksResponse, SearchResponse } from "@relay/core";
+import { literalOffset, plainLine, redactSecrets, type IndexStatus, type LinkItem, type LinksResponse, type SearchMatch, type SearchResponse } from "@relay/core";
 import { whileShown } from "./awake";
 
 // 화면이 메모 의미 검색 API를 부르는 곳. 서버가 이 API를 모르거나(옛 원격 서버) 색인이 없으면 조용히 빈 값을 돌려주고, 화면은 낱말 기능만으로 돈다.
@@ -79,6 +79,36 @@ export function useIndexStatus(enabled: boolean): IndexStatus | null {
   return status;
 }
 
+export type NotePassage = { text: string; line: number };
+
+/** 원문에서 바로 찾은 줄도 서버 발췌처럼 가린다. 긴 줄은 일치한 말 앞뒤만 잘라서 보여 준다. */
+export function bodyExcerpt(body: string, query: string): (NotePassage & { snippet: string }) | undefined {
+  const needle = query.trim().toLocaleLowerCase("ko-KR");
+  const at = literalOffset(needle.toLocaleUpperCase("ko-KR") === needle ? body : body.toLocaleLowerCase("ko-KR"), needle);
+  if (at < 0) return;
+  const start = body.lastIndexOf("\n", at) + 1, end = body.indexOf("\n", at);
+  const lineNumber = body.slice(0, start).split("\n").length;
+  const line = body.slice(start, end < 0 ? undefined : end);
+  // 비밀번호 열 이름이 앞줄에 있는 표는 머리글까지 함께 검사한다.
+  const masked = line.trimStart().startsWith("|") ? redactSecrets(body.slice(0, end < 0 ? undefined : end)).text.split("\n").pop() ?? "" : redactSecrets(line).text;
+  const text = plainLine(masked), hit = literalOffset(text.toLocaleLowerCase("ko-KR"), needle);
+  if (hit < 0) return;
+  const from = Math.max(0, hit - 12), to = Math.max(hit + needle.length, from + 90);
+  const snippet = (from ? "…" : "") + text.slice(from, to) + (text.length > to ? "…" : "");
+  return { snippet, text: query.trim(), line: lineNumber };
+}
+
+/** 서버가 찾은 구절을 현재 원문에 다시 대조한다. 여러 줄을 합친 발췌에서는 첫 구절을 짚는다. */
+export function matchedPassage(body: string, match?: SearchMatch): NotePassage | undefined {
+  if (!match) return;
+  const text = match.snippet.split(/…|\[가림[^\]]*\]/).map((part) => part.trim()).find(Boolean);
+  if (!text) return;
+  const lines = body.split("\n");
+  for (let line = Math.max(1, match.lineStart); line <= Math.min(lines.length, match.lineEnd); line++) {
+    if (plainLine(lines[line - 1]!).replace(/\s+/g, " ").includes(text)) return { text: text.slice(0, 100), line };
+  }
+}
+
 export const SEARCH_DELAY = 450;
 /** 꺼져 있던 임베딩 서버가 뜨는 데 3초쯤 걸린다. 그 뒤에 다시 묻는다. */
 export const RETRY_DELAY = 3500;
@@ -95,7 +125,8 @@ export function useNoteSearch(query: string): { result: SearchResponse | null; l
     let again = 0;
     const ask = async (): Promise<SearchResponse | null> => {
       try {
-        const response = await fetch("/api/v1/notes/search", { method: "POST", headers: json, body: JSON.stringify({ query: text.slice(0, 500), limit: 8 }), signal: controller.signal });
+        // 정확히 맞은 메모는 위 목록에만 둔다. 중복을 뺀 뒤에도 관련 메모가 충분히 남도록 함께 받는다.
+        const response = await fetch("/api/v1/notes/search", { method: "POST", headers: json, body: JSON.stringify({ query: text.slice(0, 500), limit: 50 }), signal: controller.signal });
         if (response.ok) return await response.json() as SearchResponse;
       } catch { /* 낱말로 찾은 결과만 보인다. */ }
       return null;
