@@ -1,6 +1,6 @@
 .inventory {
   display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; container:iv / inline-size;
-  font-size:var(--fs-13); color:var(--foreground); --iv-pad:20px;
+  font-size:var(--fs-13); color:var(--foreground); --iv-pad:var(--space-20);
   --iv-blue:var(--selected);
 }
 .inventory :is(header,nav,footer), .iv-modal label { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }

@@ -145,6 +145,12 @@ if (scenario === "ask") {
   if (!allowed) denials.push({ tool_name: "Bash", tool_use_id: "t3", tool_input: input });
 }
 let answered = "";
+if (said.includes("relay self title") && askedOf(said).includes("글자와 버튼을 함께 키우고 싶어요")) {
+  const path = await import("node:path");
+  const relay = path.resolve(import.meta.dir, "../../../dist", process.platform === "win32" ? "relay.exe" : "relay");
+  const proc = Bun.spawn([relay, "self", "title", "글자와 버튼 크기 조절", "--json"], { stdout: "pipe", stderr: "pipe" });
+  if (await proc.exited !== 0) throw new Error(await new Response(proc.stderr).text());
+}
 if (said.includes("#inventory") || said.includes("chat-draw 알아서 설치해줘")) {
   const path = await import("node:path");
   const file = path.join(process.env.RELAY_DATA_DIR!, "chat-install.json");

@@ -21,6 +21,28 @@ async function right(target: Locator) {
   await expect(target.page().getByRole("menu")).toHaveCount(1);
 }
 
+test("첫 답변의 한 줄 주제를 최근 대화에 표시하고 작성 도중 글자와 도구를 함께 키운다", async ({ page }) => {
+  const { chat, input, errors } = await prepare(page, {}, ["설정에서 글자와 버튼을 함께 키우고 싶어요"]);
+  await expect(chat.locator(".chat-title")).toHaveText("글자와 버튼 크기 조절");
+  await expect(chat.locator(".chat-recent .chat-thread-title")).toHaveText("글자와 버튼 크기 조절");
+  await shot(chat.locator(".chat-recent"), "chat-title");
+  await input.fill("작성 중인 내용");
+  const sizes = () => chat.evaluate(el => {
+    const css = (selector: string) => getComputedStyle(el.querySelector(selector)!);
+    return [css(".chat-editor").fontSize, css(".chat-input").paddingLeft, css(".chat-send").width].map(parseFloat);
+  });
+  const normal = await sizes();
+  for (let i = 13; i < 32; i++) await input.press("Control+Equal");
+  await expect.poll(async () => (await sizes()).every((value, i) => value > normal[i])).toBe(true);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveText("작성 중인 내용");
+  await expect(chat.locator(".chat-send")).toBeInViewport({ ratio: 1 });
+  await shot(chat.locator(".chat-input"), "chat-scale-32");
+  await input.press("Control+0");
+  await expect.poll(sizes).toEqual(normal);
+  expect(errors).toEqual([]);
+});
+
 test("채팅 우클릭: 최근 대화·스페이스·봇 목록에서 가리킨 채팅만 열고 이름을 바꾸거나 지운다", async ({ page }) => {
   const { chat, botId, id } = await prepare(page, {}, ["초안 검토"]);
   const { space } = await api("/api/v1/chats/spaces", { name: "자료실", workDir: null, bots: [botId] });

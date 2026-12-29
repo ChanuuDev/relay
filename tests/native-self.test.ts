@@ -17,6 +17,9 @@ import { BotRunner } from "../src/bots/native/runner";
 import { BotScheduler } from "../src/bots/native/scheduler";
 import { placeSkills, skillsRoot } from "../src/bots/native/skills";
 import { NativeBotStore } from "../src/bots/native/store";
+import { ChatStore } from "../src/chat/chat.store";
+import { loadConfig } from "../src/config";
+import { openDatabase } from "../src/db/database";
 import { handler } from "../src/web/server";
 import { cleanup, fixture, root, temporary } from "./helpers";
 import { insideRun } from "./support/bot-turn";
@@ -274,6 +277,30 @@ describe("relay self: 봇이 스스로 고친다", () => {
     expect(outside.code).toBe(2);
     expect(outside.data.error).toMatchObject({ code: "FORBIDDEN" });
     expect(json(["self", "soul"], { RELAY_BOT_ID: "bot_000000000000" }).data.error).toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("한 줄 주제는 첫 답을 쓰는 봇의 현재 채팅에만 적용하고 수동 제목과 다음 차례는 보호한다", () => {
+    const bot = json(["bot", "add", "조수", "--engine", "codex"]).data.bot as NativeBotResponse["bot"];
+    const db = openDatabase(loadConfig(dir));
+    try {
+      const chats = new ChatStore(db), runs = new NativeBotStore(db);
+      const { id } = chats.createThread({ adapterId: "native", targetId: `native:${bot.id}`, targetName: bot.name, title: "자료 정리해 주세요" });
+      const run = runs.createRun({ botId: bot.id, threadId: id, sessionId: "session", resume: false, limitMs: 60_000 });
+      runs.claimRun(run.id, Date.now());
+      const inside = { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: run.id, RELAY_CHAT_ID: id };
+      const { pending } = chats.beginTurn(id, "# 자료 정리해 주세요\n다음 줄", { runId: run.id });
+      const title = ["self", "title", "회의 자료 정리"];
+      expect(json(title, { ...inside, RELAY_CHAT_ID: "cht_other" }).data.error.code).toBe("FORBIDDEN");
+      expect(json(title, inside).data.changed).toBe(true);
+      expect(chats.need(id).title).toBe("회의 자료 정리");
+      chats.updateThread(id, { title: "내가 붙인 제목" });
+      expect(json(title, inside).data.changed).toBe(false);
+      expect(chats.need(id).title).toBe("내가 붙인 제목");
+      chats.updateMessage(pending.id, { state: "done", text: "정리했습니다" });
+      chats.updateThread(id, { title: "자료 정리해 주세요" });
+      chats.beginTurn(id, "추가 요청", { runId: "next" });
+      expect(chats.setInitialTitle(id, "next", "후속 제목")).toBe(false);
+    } finally { db.close(); }
   });
 
   test("자율 영역만 바꾸고, 고정 영역을 바꾸려는 글은 거절하며, 이력에서 자율 영역을 되돌린다", () => {

@@ -23,6 +23,11 @@ export class HostedBotAdapter extends NativeBotAdapter {
 
   constructor(options: NativeBotAdapterOptions, private readonly link: ChatLink) { super(options); }
 
+  override async setInitialTitle(threadId: string, runId: string, title: string): Promise<boolean> {
+    const result = await this.link.call<{ changed: boolean }>(`/api/v1/chats/${encodeURIComponent(threadId)}/initial-title`, { runId, title });
+    return result.changed;
+  }
+
   /** 전달 기록은 일반 자료에 저장된다. CLI의 실제 세션 ID는 넣지 않는다. */
   protected override ref(run: BotRun): Record<string, unknown> {
     return { engine: this.runner.settings(run)?.engine ?? "claude", runId: run.id, ...(run.deliveryId ? { deliveryId: run.deliveryId } : {}) };

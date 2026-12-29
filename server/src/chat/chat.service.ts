@@ -339,6 +339,24 @@ export class ChatService {
     return this.detail(userId, id);
   }
 
+  /** 실행 PC가 첫 답을 쓰는 동안에만 첫 말에서 만든 자동 제목을 바꾼다. 이름 바꾸기와 같은 잠금을 쓴다. */
+  async setInitialTitle({ userId, deviceId }: AuthContext, id: string, runId: string, title: string) {
+    const changed = await this.db.transaction(async (tx) => {
+      const thread = await lockThread(tx, userId, id);
+      if (thread.origin !== "manual" || thread.roomId || thread.state !== "working" || thread.title === title) return false;
+      const turn = await liveTurn(tx, userId, id);
+      if (!turn || turn.kind !== "chat" || turn.retryOf || turn.deliveryId || turn.roomId) return false;
+      const dispatch = await dispatchOf(tx, userId, id, turn.id);
+      if (dispatch?.state !== "started" || dispatch.runId !== runId || dispatch.deviceId !== deviceId) return false;
+      const [first] = await messagesById(tx, userId, id, turn.inputIds);
+      if (first?.seq !== 1 || first.role !== "user" || thread.title !== chatTitleOf(messageView(first))) return false;
+      await tx.update(chatThreads).set({ title, updatedAt: new Date() }).where(oneThread(thread));
+      await bump(tx, userId);
+      return true;
+    });
+    return { schemaVersion: 1, changed };
+  }
+
   async update(userId: string, id: string, patch: { title?: string; model?: string | null; effort?: NativeBotEffort | null }): Promise<ChatDetailResponse> {
     await this.db.transaction(async (tx) => {
       const thread = await lockThread(tx, userId, id);

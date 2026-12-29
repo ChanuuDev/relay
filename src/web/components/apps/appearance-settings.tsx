@@ -45,7 +45,7 @@ export function AppearanceSettings() {
       <Button id="palette-reset" size="sm" variant="outline" disabled={plain} onClick={() => setPalette()}><RotateCcw />색상 기본값 복원</Button>
     </div>
     <FontSizeField />
-    <p className="settings-note">시스템을 고르면 운영체제의 밝기 설정을 따릅니다. 주색은 보내기·선택·진행률에, 강조색은 연결된 자료와 보조 표식에 쓰이며 이 브라우저에 저장됩니다. 글자 크기는 앱 안의 글자에 적용됩니다.</p>
+    <p className="settings-note">시스템을 고르면 운영체제의 밝기 설정을 따릅니다. 주색은 보내기·선택·진행률에, 강조색은 연결된 자료와 보조 표식에 쓰이며 이 브라우저에 저장됩니다.</p>
   </section>;
 }
 
@@ -63,15 +63,18 @@ export function ThemeField() {
 
 export function FontSizeField() {
   const fontSize = useUI((state) => state.fontSize), setFontSize = useUI((state) => state.setFontSize);
-  return <div className="settings-row">
-    <label htmlFor="settings-font-size">글자 크기</label>
-    <Select value={String(fontSize)} onValueChange={(value) => setFontSize(Number(value) as FontSize)}>
-      <SelectTrigger id="settings-font-size" size="sm"><SelectValue /></SelectTrigger>
-      <SelectContent>
-        {FONT_SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size === DEFAULT_FONT_SIZE ? `${size}px (기본)` : `${size}px`}</SelectItem>)}
-      </SelectContent>
-    </Select>
-  </div>;
+  return <>
+    <div className="settings-row">
+      <label htmlFor="settings-font-size">글자 크기</label>
+      <Select value={String(fontSize)} onValueChange={(value) => setFontSize(Number(value) as FontSize)}>
+        <SelectTrigger id="settings-font-size" size="sm" aria-describedby="font-size-help"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {FONT_SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size === DEFAULT_FONT_SIZE ? `${size}px (기본)` : `${size}px`}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+    <p id="font-size-help" className="settings-note">글자와 버튼, 여백이 함께 바뀝니다. <kbd>Ctrl</kbd> + <kbd>+</kbd> 확대 · <kbd>Ctrl</kbd> + <kbd>−</kbd> 축소 · <kbd>Ctrl</kbd> + <kbd>0</kbd> 기본 크기({DEFAULT_FONT_SIZE}px)</p>
+  </>;
 }
 
 /** 색 이름과 견본 여섯 개. 라디오 단추라 화살표 키로 고르고, 화면 낭독기는 색 이름과 선택 여부를 읽는다. */

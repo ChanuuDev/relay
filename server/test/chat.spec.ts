@@ -27,6 +27,30 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     return { preview: preview.body as ChatPreviewResponse, sent, request };
   };
 
+  it("한 줄 주제는 현재 실행 PC가 첫 자동 제목에만 쓸 수 있다", async () => {
+    const { thread: { id, title } } = await pc.start("화면 글씨와 여백을 키워 주세요");
+    const route = `/api/v1/chats/${id}/initial-title`;
+    const first = await pc.plan();
+    const body = { runId: first.runId, title: "화면 배율 조절" };
+    expect((await pc.post(route, body)).body.changed).toBe(false);
+    expect(await pc.go(first)).toBe(true);
+    expect((await t.post(route, body)).body.changed).toBe(false);
+    expect((await pc.post(route, { ...body, runId: "run_other" })).body.changed).toBe(false);
+    expect((await pc.post(route, { ...body, title: "두\n줄" })).status).toBe(400);
+    expect((await pc.post(route, body)).body.changed).toBe(true);
+    expect((await detail(id)).thread.title).toBe(body.title);
+    await pc.post(`/api/v1/chats/${id}/rename`, { title: "내 제목" });
+    expect((await pc.post(route, body)).body.changed).toBe(false);
+    expect((await detail(id)).thread.title).toBe("내 제목");
+    await pc.event(first, 1, pc.settled(first, "완료"));
+    await pc.post(`/api/v1/chats/${id}/rename`, { title });
+    await send(id, "두 번째 요청");
+    const next = await pc.plan();
+    expect(await pc.go(next)).toBe(true);
+    expect((await pc.post(route, { ...body, runId: next.runId })).body.changed).toBe(false);
+    expect((await detail(id)).thread.title).toBe(title);
+  });
+
   it("T01 Claude에서 시작해 Codex·Antigravity를 거쳐 Claude로 돌아온다: 방 1개, 요청 6개, 전환선 3개, 세션 4개", async () => {
     const started = await pc.start("빨간 단추는 절대 쓰지 마세요. 로그인 화면을 만들어요.");
     const id = started.thread.id;

@@ -19,6 +19,7 @@ import { finishedWatcher, notifyFinished, watchInbox } from "./lib/inbox-notify"
 import { bootTaskNotify } from "./lib/task-notify";
 import { canPopOut, popoutInfo } from "./lib/popout";
 import { followLook } from "./lib/palette";
+import { setupFontSize } from "./lib/font-size";
 import { applyTheme, readTheme, watchSystemTheme } from "./lib/theme";
 
 /* 독바 창(/dock). Windows 앱이 바탕화면에 위젯처럼 띄운다(desktop-tauri/src/shell.rs). 앱 창을 열고 줄이는 일은 앱이 하고,
@@ -306,6 +307,7 @@ function DockWindow() {
 
 const pages: Record<string, () => ReactNode> = { "/dock-settings": DockSettingsPage, "/dock-stack": DockStackPage };
 const Page = pages[location.pathname] ?? DockWindow;
+setupFontSize();
 // 독바는 늘 떠 있으므로 작업 상태 알림을 받아 와 앱에 넘긴다(바탕화면 창과 겹치면 한 창만 받는다). 숨은 바탕화면 창을 대신해 받은 편지함도 본다.
 bootTaskNotify(true);
 if (Page === DockWindow) watchInbox();

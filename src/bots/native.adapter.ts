@@ -180,6 +180,10 @@ export class NativeBotAdapter implements BotAdapter {
   protected get runner() { return this.options.runner; }
   protected now() { return (this.options.now ?? Date.now)(); }
 
+  async setInitialTitle(threadId: string, runId: string, title: string): Promise<boolean> {
+    return this.options.chats?.setInitialTitle(threadId, runId, title) ?? false;
+  }
+
   /** 켜 둔 봇들이 쓰는 에이전트 가운데 하나라도 쓸 수 있으면 된다. 봇이 없으면 아무 에이전트나 본다. */
   async health(): Promise<BotAdapterHealth> {
     const used = new Set(this.store.bots().filter((bot) => bot.enabled).map((bot) => bot.engine));
@@ -479,7 +483,7 @@ export class NativeBotAdapter implements BotAdapter {
       plan: (files) => {
         if (scopeKey !== identity()) throw new Error("대기 중 실행 계정이 바뀌었습니다. 다시 보내세요.");
         const render = prepareTurnGuide({
-          dir: files.dir, root: this.options.botsDirectory, bot, home, scope: turn.scope, kind: turn.kind, ask: turn.ask,
+          dir: files.dir, root: this.options.botsDirectory, bot, home, scope: turn.scope, kind: turn.kind, ask: turn.ask, deliveryId: turn.deliveryId,
           inventory: inventory.effective, account: this.options.accountKey?.(bot.engine), scopeKey, prior, control, request: turn.said ?? turn.text, recent: turn.recent,
         });
         const commandFor = inventory.prepare(files.dir, control);

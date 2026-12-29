@@ -3,12 +3,14 @@
 
 /* ── 토큰 ─────────────────────────────────────────── */
 :root[data-mobile-shell] {
-  --margin-page: 20px; --margin-section: 24px; --margin-title: 12px;
-  --gap-inline: 8px; --gap-item: 12px; --gap-stack: 16px;
-  --pad-card: 20px; --pad-row-x: 16px; --pad-row-y: 8px; --pad-control: 16px; --pad-dock: 8px;
+  /* 가로 공간이 좁은 터치 화면에서는 여백의 변화폭만 절반으로 줄인다. */
+  --ui-scale: calc((5 + var(--font-scale)) / 6);
+  --margin-page: var(--space-20); --margin-section: var(--space-24); --margin-title: var(--space-12);
+  --gap-inline: var(--space-8); --gap-item: var(--space-12); --gap-stack: var(--space-16);
+  --pad-card: var(--space-20); --pad-row-x: var(--space-16); --pad-row-y: var(--space-8); --pad-control: var(--space-16); --pad-dock: var(--space-8);
   --radius-mark: 8px; --radius-item: 16px; --radius-bubble: 22px; --radius-bubble-end: 0px;
   --radius-card: 24px; --radius-panel: 32px; --radius-pill: 999px; --radius-avatar: 30%;
-  --touch: 44px; --control: 48px; --row: 48px; --icon-sm: 16px; --icon: 20px; --icon-lg: 24px; --icon-tile: 32px;
+  --touch: 44px; --control: 48px; --row: 48px; --icon-sm: calc(16px * var(--ui-scale)); --icon: calc(20px * var(--ui-scale)); --icon-lg: calc(24px * var(--ui-scale)); --icon-tile: calc(32px * var(--ui-scale));
   --font-display: 800 calc(24px * var(--font-scale))/1.333 "NanumSquareRound", "Pretendard Variable", system-ui, sans-serif;
   --font-heading: 800 calc(20px * var(--font-scale))/1.4 "NanumSquareRound", "Pretendard Variable", system-ui, sans-serif;
   --font-title: 700 calc(16px * var(--font-scale))/1.5 "Pretendard Variable", system-ui, sans-serif;
@@ -88,7 +90,7 @@
 :root.dark[data-mobile-shell][data-primary="peach"] { --link: #FFC68D; }
 :root.dark[data-mobile-shell][data-highlight="peach"] { --relay-highlight: #FFC68D; }
 @media (max-width: 359px) {
-  :root[data-mobile-shell] { --margin-page: 16px; --gap-item: 8px; --pad-card: 16px; --pad-row-x: 12px; }
+  :root[data-mobile-shell] { --margin-page: var(--space-16); --gap-item: var(--space-8); --pad-card: var(--space-16); --pad-row-x: var(--space-12); }
 }
 
 /* ── 바탕: 모든 앱은 같은 바탕화면을 공유한다 ─────────── */
@@ -154,7 +156,7 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .m-slot[hidden] { display: none; }
 .m-none { margin: 40px 0; color: var(--muted-foreground); text-align: center; }
 .m-rows { margin: 0; padding: 0; list-style: none; }
-.m-row { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 56px; padding: 8px 2px; border: 0; background: none; color: var(--foreground); font: inherit; text-align: left; }
+.m-row { display: flex; align-items: center; gap: calc(13px * var(--ui-scale)); width: 100%; min-height: 56px; padding: var(--space-8) var(--space-2); border: 0; background: none; color: var(--foreground); font: inherit; text-align: left; }
 .m-row > svg:first-child { width: 21px; height: 21px; color: var(--muted-foreground); }
 .m-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .m-row > span:is([aria-hidden], [role="img"]) { flex: 0 0 auto; overflow: visible; }
@@ -179,7 +181,7 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 /* ── 패널 안의 목록 ──────────────────────────────────── */
 .m-list { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .m-find { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 2px var(--m-gap) 8px; }
-.m-search { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); color: var(--muted-foreground); }
+.m-search { display: flex; align-items: center; gap: calc(9px * var(--ui-scale)); flex: 1; min-width: 0; height: 46px; padding: 0 var(--space-14); border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); color: var(--muted-foreground); }
 .m-search:focus-within { border-color: color-mix(in srgb, var(--ring) 72%, transparent); }
 .m-search svg { width: 18px; height: 18px; }
 .m-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--foreground); font: inherit; font-size: max(16px, var(--fs-13)); }

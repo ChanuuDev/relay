@@ -5,10 +5,10 @@
   color-scheme: dark;
   /* fonts */
   --idd-font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --idd-font-size: 13px;
-  --idd-line-height: 22px;              /* 13px JetBrains Mono x 1.2 line spacing, as IntelliJ rounds it */
+  --idd-font-size: var(--fs-13);
+  --idd-line-height: calc(22px * var(--font-scale));              /* 13px JetBrains Mono x 1.2 line spacing, as IntelliJ rounds it */
   --idd-ui-font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --idd-ui-font-size: 13px;
+  --idd-ui-font-size: var(--fs-13);
 
   /* editor */
   --idd-editor-bg: #191a1c;
@@ -123,10 +123,10 @@
 .idd-theme-light {
   color-scheme: light;
   --idd-font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --idd-font-size: 13px;
-  --idd-line-height: 22px;
+  --idd-font-size: var(--fs-13);
+  --idd-line-height: calc(22px * var(--font-scale));
   --idd-ui-font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --idd-ui-font-size: 13px;
+  --idd-ui-font-size: var(--fs-13);
 
   --idd-editor-bg: #ffffff;
   --idd-editor-fg: #080808;

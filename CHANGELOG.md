@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.37.0 (2026-12-29)
+
+- Relay 어디서나 Ctrl과 + 또는 -로 글자와 버튼, 여백을 함께 조절하고 Ctrl+0으로 기본 크기를 복원할 수 있습니다. 설정의 글자 크기는 8~32px까지 고를 수 있습니다.
+- Relay Chat의 내장 봇은 새 대화에서 첫 요청의 주제를 한 줄 제목으로 정합니다. 직접 바꾼 제목은 유지합니다.
+
 ## 3.36.0 (2026-12-29)
 
 - 인벤토리에 스킬과 MCP 설정을 복사하고 CLI를 등록해 두면 원본을 지우거나 에이전트를 바꿔도 봇에서 꺼내 쓸 수 있습니다.

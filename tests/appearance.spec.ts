@@ -60,6 +60,53 @@ test("설정 창에서 주색과 강조색을 따로 바꾸면 바로 보이고 
   expect(errors).toEqual([]);
 });
 
+test("글자 크기 단축키는 입력 중에도 분리 창과 동기화되고 8~32px 안에서만 움직인다", async ({ page, context }) => {
+  await ready(page);
+  const settings = await context.newPage();
+  await settings.goto(`${env.url}/?window=settings`);
+  const select = settings.getByRole("combobox", { name: "글자 크기" });
+  const search = page.locator("#search");
+  await expect(select).toHaveText("13px (기본)");
+  await search.fill("초안");
+  await search.press("Equal");
+  await search.press("Control+Alt+Minus");
+  await expect(search).toHaveValue("초안=");
+  await expect(select).toHaveText("13px (기본)");
+  await search.press("Control+Equal");
+  await expect(select).toHaveText("14px");
+  await search.press("Control+Shift+Equal");
+  await expect(select).toHaveText("15px");
+  await search.press("Control+Minus");
+  await expect(select).toHaveText("14px");
+  await expect(search).toHaveValue("초안=");
+  await expect(search).toBeFocused();
+
+  // 양 끝에서도 브라우저의 기본 확대·축소를 막고, 반대 방향은 바로 동작한다.
+  const prevented = (key: string) => search.evaluate((input, key) =>
+    !input.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true })), key);
+  await select.click();
+  await settings.getByRole("option", { name: "32px", exact: true }).click();
+  await expect(search).toHaveCSS("font-size", "32px");
+  expect(await prevented("+")).toBe(true);
+  await expect(select).toHaveText("32px");
+  await search.press("Control+NumpadSubtract");
+  await expect(select).toHaveText("31px");
+  await settings.reload();
+  await expect(select).toHaveText("31px");
+  await shot(settings.locator("#appearance-settings"), "font-size-shortcut-31");
+  await select.click();
+  await settings.getByRole("option", { name: "8px", exact: true }).click();
+  await expect(search).toHaveCSS("font-size", "8px");
+  expect(await prevented("-")).toBe(true);
+  await expect(select).toHaveText("8px");
+  await search.press("Control+NumpadAdd");
+  await expect(select).toHaveText("9px");
+  await settings.keyboard.press("Control+0");
+  await expect(select).toHaveText("13px (기본)");
+  await expect(search).toHaveCSS("font-size", "13px");
+  await expect(search).toHaveValue("초안=");
+});
+
 test("저장값이 없거나 틀리면 그 색만 기본값이고, 나머지 설정은 건드리지 않는다", async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem("relay-primary", "보라"); localStorage.setItem("relay-highlight", "mint"); localStorage.setItem("relay-theme", "light"); });
   await ready(page);

@@ -89,7 +89,7 @@ async function measure(page: Page, key: string, widths: readonly number[], size:
   expect(errors).toEqual([]);
 }
 test("widths: 320·360·390·430px에서 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "widths", [320, 360, 390, 430], 13));
-test("large: 가장 큰 글자(18px)로 320·390px에서도 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "large", [320, 390], 18));
+test("large: 큰 글자(18px)로 320·390px에서도 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "large", [320, 390], 18));
 
 test("composer-tone: 다크 모드 입력창은 포커스와 입력 중에도 어두운 배경을 유지한다", async ({ page }) => {
   await page.setViewportSize({ width: 493, height: 1064 });

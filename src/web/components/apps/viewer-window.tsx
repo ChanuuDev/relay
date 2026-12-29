@@ -219,7 +219,7 @@ function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "in
     </Tools>
     {mobile && <PanelSlot side="right"><TextTools wrap={wrap} wrappable={effective !== "rich"} onWrap={() => setWrap((now) => !now)} smaller={fontAt > 0} larger={fontAt < FONT_STEPS.length - 1}
       onSize={(step) => setFontAt((now) => Math.min(FONT_STEPS.length - 1, Math.max(0, now + step)))} onCopy={state.status === "ready" ? () => void copyAll() : undefined} /></PanelSlot>}
-    <div ref={content} className="viewer-document" data-mode={effective} data-editing={editing ? "" : undefined} style={{ ["--viewer-font" as string]: `${FONT_STEPS[fontAt]}px` }} onKeyDown={onKey}>
+    <div ref={content} className="viewer-document" data-mode={effective} data-editing={editing ? "" : undefined} style={{ ["--viewer-base" as string]: `${FONT_STEPS[fontAt]}px` }} onKeyDown={onKey}>
       {state.status === "loading" ? <div className="viewer-empty" role="status"><LoaderCircle aria-hidden="true" className="viewer-spin" /><span>불러오는 중…</span></div>
         : state.status === "binary" ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>글자로 읽을 수 없는 파일입니다</strong><span>이진 파일이거나 알 수 없는 인코딩입니다.</span></div>
           : state.status === "error" ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>파일을 열 수 없습니다</strong><span>{state.message}</span></div>

@@ -68,6 +68,13 @@ export class ChatController {
   @Post(":id/rename") @HttpCode(200)
   rename(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.update(auth.userId, id, parseChatRename(body)); }
 
+  @Post(":id/initial-title") @HttpCode(200)
+  initialTitle(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
+    const { ref, rest } = refOf(body);
+    if (!ref.runId || ref.turnId) throw new RelayError("INVALID_ARGUMENT", "채팅 제목에는 runId와 title을 입력하세요.");
+    return this.chats.setInitialTitle(auth, id, ref.runId, parseChatRename(rest).title);
+  }
+
   @Post(":id/model") @HttpCode(200)
   model(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.update(auth.userId, id, parseChatModel(body)); }
 

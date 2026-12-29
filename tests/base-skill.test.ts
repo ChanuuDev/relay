@@ -72,6 +72,13 @@ function render(request: string, place = scope(), prior?: GuideState) {
   const state = acceptedGuide(dir, { ...run, accepted: true })!;
   return { dir, content, state, run };
 }
+test("새 일반 채팅에만 한 줄 주제를 요청하며, 기억을 꺼도 제목 안내를 전달한다", () => {
+  const place = { ...scope(false), room: null };
+  const first = render("자료 정리", place);
+  expect(first.content).toContain("relay self title");
+  expect(render("이어서 정리", place, first.state).content).not.toContain("relay self title");
+  expect(render("대화방", scope()).content).not.toContain("relay self title");
+});
 test("고정 원문과 미리보기가 같고 사용자 파일은 덮지 않는다", () => {
   const file = path.join(home, ".relay/base-skill/SKILL.md");
   const preview = soulState(bots, bot).baseSkill!;

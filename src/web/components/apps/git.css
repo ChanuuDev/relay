@@ -114,8 +114,8 @@ button.git-chip[data-kind="sync"]:hover:not([aria-disabled]) { background: color
 .git-filter [data-slot="input-group-addon"] svg { width: 13px; height: 13px; }
 .git-filter [data-slot="input-group-control"] { min-width: 0; font-size: var(--fs-12); }
 .git-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 10px; outline: none; }
-.git-row { position: relative; display: flex; align-items: center; height: calc(var(--fs-12) + 15px); border-radius: 6px; }
-.git-row[data-kind="file"] { gap: 8px; padding: 0 8px 0 9px; cursor: default; }
+.git-row { position: relative; display: flex; align-items: center; height: calc(var(--fs-12) + 15px * var(--ui-scale)); border-radius: 6px; }
+.git-row[data-kind="file"] { gap: var(--space-8); padding: 0 var(--space-8) 0 calc(9px * var(--ui-scale)); cursor: default; }
 .git-row[data-kind="file"][data-inside] { padding-left: 29px; }
 .git-row[data-kind="file"]:hover { background: var(--accent); }
 .git-row[aria-selected="true"] { background: var(--selected-inactive); }

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import {
-  chatPreviewOf,
+  chatPreviewOf, chatTitleOf,
   type ChatActivity, type ChatAttachment, type ChatMessage, type ChatMessageState, type ChatRole, type ChatThread, type ChatThreadState, type NativeBotEffort,
 } from "@relay/core";
 import { RelayError, storageError } from "../errors";
@@ -190,6 +190,20 @@ export class ChatStore {
       }
       this.bump();
       return toMessage(this.db.query("SELECT * FROM chat_messages WHERE id = ?").get(id) as MessageRow);
+    }).immediate());
+  }
+
+  /** 첫 답을 쓰는 동안에만 자동 제목을 바꾼다. 사용자가 그 사이 바꾼 이름을 덮지 않도록 한 번에 확인하고 쓴다. */
+  setInitialTitle(id: string, runId: string, title: string): boolean {
+    return this.guard(() => this.db.transaction(() => {
+      const thread = this.need(id);
+      if (thread.state !== "working" || thread.externalRef?.runId !== runId || thread.title === title) return false;
+      const reply = this.db.query("SELECT state FROM chat_messages WHERE thread_id = ? AND role = 'assistant' ORDER BY seq LIMIT 1").get(id) as { state: string } | null;
+      if (reply?.state !== "working") return false;
+      const first = this.db.query("SELECT * FROM chat_messages WHERE thread_id = ? AND seq = 1").get(id) as MessageRow | null;
+      if (first?.role !== "user" || thread.title !== chatTitleOf(toMessage(first))) return false;
+      this.updateThread(id, { title });
+      return true;
     }).immediate());
   }
 

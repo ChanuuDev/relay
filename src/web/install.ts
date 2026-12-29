@@ -1,9 +1,11 @@
 import { currentPlace, followInstall, markReturn, modeLabel, useInstall } from "./lib/install";
+import { setupFontSize } from "./lib/font-size";
 
 /* 휴대폰 설치 안내(/mobile/install). Relay 화면과 따로 떠서 로그인하지 않은 사람도 볼 수 있고, 여기서 설치한 앱은 /에서 시작한다.
    글은 모두 public/install.html에 있고, 이 스크립트는 지금 기기에 맞는 것만 보인다. 설치 창은 사람이 단추를 누를 때만 띄운다. */
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const place = currentPlace();
+setupFontSize();
 let note = "";
 
 function render() {

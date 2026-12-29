@@ -177,7 +177,8 @@ export class GraphScene {
     const style = getComputedStyle(this.host);
     const dark = document.documentElement.classList.contains("dark");
     const value = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-    const scale = Number.parseFloat(value("--font-scale", "1")) || 1;
+    // 캔버스는 크기 전환의 첫 프레임이 아니라 설정한 최종 배율로 한 번 그린다.
+    const scale = Number.parseFloat(document.documentElement.style.getPropertyValue("--font-scale") || value("--font-scale", "1")) || 1;
     return {
       dark, fg: value("--foreground", dark ? "#f5f5f7" : "#1d1d1f"), bg: value("--background", dark ? "#1e1e20" : "#ffffff"),
       accent: value("--notes-accent", dark ? "#3dd0aa" : "#0f9478"), palette: dark ? PALETTE_DARK : PALETTE_LIGHT,

@@ -690,28 +690,32 @@ test("설정의 바탕화면에서 사진·색상·내 사진을 고르면 즉�
   expect(errors).toEqual([]);
 });
 
-test("설정의 글자 크기는 창 안의 글자·줄 높이·줄바꿈 기준을 함께 키우고, 메뉴바·메뉴는 그대로 두며 다시 열어도 유지된다", async ({ page }) => {
+test("설정의 글자 크기는 글자·줄 높이·버튼 여백·메뉴를 함께 키우고 다시 열어도 유지된다", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   record("font-size", "글자 크기 확인", "anthropic", "claude-code", "두 줄로 넘어가는 긴 요약 ".repeat(8));
   await ready(page);
   const metrics = (selector: string) => page.locator(selector).first().evaluate((element) => {
     const style = getComputedStyle(element);
-    return { size: parseFloat(style.fontSize), line: parseFloat(style.lineHeight), height: element.getBoundingClientRect().height };
+    return { size: parseFloat(style.fontSize), line: parseFloat(style.lineHeight), height: parseFloat(style.height), padding: parseFloat(style.paddingRight) };
   });
   const toolbarWrap = () => page.locator(`${win("sessions")} .window-tools`).evaluate((element) => getComputedStyle(element).flexWrap);
   // 창 배치 저장은 200ms 뒤에 이뤄지므로, 새로고침 뒤에는 메뉴로 설정 창을 다시 연다.
   const openSettings = async () => {
     await page.locator(".menubar-mark").click();
-    expect((await metrics(".menu-item")).size).toBe(13);
+    const menu = await metrics(".menu-item");
     await page.getByRole("menuitem", { name: "설정…" }).click();
+    return menu;
   };
   // 글자 크기는 shadcn Select로 고른다. 목록은 body 포털에 뜨는 listbox다.
   const select = page.getByRole("combobox", { name: "글자 크기" });
   const listbox = page.getByRole("listbox");
-  await openSettings();
+  const menu = await openSettings();
+  expect(menu.size).toBe(13);
+  const button = await metrics("#palette-reset");
+  const icon = await metrics(`${win("sessions")} .window-title .app-icon`);
   await expect(select).toHaveText("13px (기본)");
   await select.click();
-  await expect(listbox.getByRole("option")).toHaveText(["12px", "13px (기본)", "14px", "15px", "16px", "17px", "18px"]);
+  await expect(listbox.getByRole("option")).toHaveText(Array.from({ length: 25 }, (_, i) => i === 5 ? "13px (기본)" : `${i + 8}px`));
   await expect(listbox.getByRole("option", { name: "13px (기본)" })).toHaveAttribute("data-state", "checked");
   expect(await metrics(".session-name")).toMatchObject({ size: 13, line: 20 });
   await listbox.getByRole("option", { name: "18px" }).click();
@@ -719,16 +723,18 @@ test("설정의 글자 크기는 창 안의 글자·줄 높이·줄바꿈 기준
   await expect(select).toHaveText("18px");
   await expect.poll(async () => (await metrics(".session-name")).size).toBe(18);
   expect(await page.evaluate(() => localStorage.getItem("relay-font-size"))).toBe("18");
-  // 미리보기는 줄 높이와 함께 커져 두 줄 고정을 지키고, 한 줄짜리 버튼은 위아래 여백을 지킨 채 자란다.
+  // 미리보기는 두 줄을 유지하고 버튼은 글자뿐 아니라 상하·좌우 여백도 커진다.
   expect((await metrics(".session-name")).line).toBeCloseTo(20 * 18 / 13, 1);
   const summary = await metrics(".row-summary");
   expect(summary.size).toBeCloseTo(12 * 18 / 13, 1);
   expect(summary.height).toBeCloseTo(summary.line * 2, 0);
-  const button = await metrics(`${win("settings")} [data-slot="button"][data-size="sm"]`);
-  expect(button.height).toBeCloseTo(button.size + 15, 0);
-  // 메뉴바는 운영체제 화면처럼 크기를 고정한다.
-  expect((await metrics(".menubar-app")).size).toBe(13);
-  expect((await metrics("#connection-state")).size).toBe(11);
+  const larger = await metrics("#palette-reset");
+  expect(larger.height - larger.size).toBeGreaterThan(button.height - button.size);
+  expect(larger.padding).toBeGreaterThan(button.padding);
+  expect((await metrics(".session-row")).padding).toBeGreaterThan(12);
+  expect((await metrics(`${win("sessions")} .window-title .app-icon`)).height).toBeGreaterThan(icon.height);
+  expect((await metrics(".menubar-app")).size).toBeGreaterThan(13);
+  expect((await metrics("#connection-state")).size).toBeGreaterThan(11);
   await shot(page, "font-size-18");
   // 툴바 줄바꿈 기준도 글자를 따라 넓어진다: 760px 창이 18px에서는 두 줄, 13px에서는 한 줄이다.
   await page.setViewportSize({ width: 760, height: 900 });
@@ -737,7 +743,7 @@ test("설정의 글자 크기는 창 안의 글자·줄 높이·줄바꿈 기준
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
   await expect.poll(async () => (await metrics(".session-name")).size).toBe(18);
-  await openSettings();
+  expect((await openSettings()).size).toBeGreaterThan(menu.size);
   await expect(select).toHaveText("18px");
   // 키보드로도 연다. 목록 글자도 커지고, 열린 목록에서는 / 검색 단축키가 동작하지 않으며, Esc로 닫으면 버튼으로 초점이 돌아온다.
   await select.focus();

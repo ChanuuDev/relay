@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import {
-  MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_REVISION_BY_LABELS, nativeBotBase, nativeBotMemoryName, nativeBotRevision, nativeBotSoulOwn,
+  MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_REVISION_BY_LABELS, nativeBotBase, nativeBotMemoryName, nativeBotRevision, nativeBotSoulOwn, parseChatRename,
   type NativeBot, type NativeBotRevision,
 } from "@relay/core";
 import { loadConfig } from "../../config";
@@ -14,7 +14,7 @@ import { allowedProject, filesIn, projectPlace, roomPlace, type MemoryPlace } fr
 import { botPlace, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author } from "./self";
 import { assignedSkills, assignSkills, importSkill, listSkills } from "./skills";
 import { noteRead } from "./turn-guide";
-import { memoryRun, needTurnRun, turnRun } from "./turn";
+import { memoryRun, needTurnRun, turnBotId, turnRun } from "./turn";
 
 /*
  * `relay self`: 봇이 자신의 성격(SOUL.md의 자율 영역)·기억·스킬을 스스로 다듬는다.
@@ -102,7 +102,7 @@ const soulText = (state: { fixed: string; own: string; version: string }) => [
 ].join("\n");
 
 export function selfCommands(program: Command, tools: Tools) {
-  const self = program.command("self").description("봇이 자신의 성격(SOUL.md 자율 영역)·기억·스킬을 스스로 다듬는다 (Relay 봇의 차례 안에서만)");
+  const self = program.command("self").description("봇이 채팅 제목과 자신의 성격(SOUL.md 자율 영역)·기억·스킬을 다듬는다 (Relay 봇의 차례 안에서만)");
 
   self.action(async (_o, c: Command) => {
     const data = await withSelf(c, (bots, bot) => {
@@ -119,6 +119,20 @@ export function selfCommands(program: Command, tools: Tools) {
       `- 스킬: ${data.skills.length ? data.skills.join(", ") : "없음"} (relay self skill)`,
     ].join("\n"));
   });
+
+  // 채팅 제목은 기억을 끈 대화에도 쓴다. 대상은 인자로 받지 않고 실행 기록에서만 읽는다.
+  self.command("title <title>").description("일반 채팅의 첫 답변 중에 자동 제목을 한 줄 주제로 바꾼다. 직접 바꾼 제목은 유지한다")
+    .action(async (title: string, _o, c: Command) => {
+      const botId = turnBotId();
+      if (!botId) throw new RelayError("FORBIDDEN", "채팅 제목은 Relay 봇의 차례 안에서만 정할 수 있습니다.", 2, 403);
+      const changed = await withNativeBots(loadConfig(c.optsWithGlobals().dataDir), true, (bots) => {
+        const run = needTurnRun(bots, botId, "채팅 제목");
+        if (run.kind !== "chat" || run.deliveryId || run.scope?.room || !run.threadId || run.threadId !== process.env.RELAY_CHAT_ID)
+          throw new RelayError("FORBIDDEN", "지금 답하는 일반 채팅의 제목만 정할 수 있습니다.", 2, 403);
+        return bots.adapter.setInitialTitle(run.threadId, run.id, parseChatRename({ title }).title);
+      });
+      print(c, tools, { schemaVersion: 1, changed }, changed ? "채팅 제목을 바꿨습니다." : "기존 채팅 제목을 유지했습니다.");
+    });
 
   // ── 성격 ──
   const soul = self.command("soul").description("SOUL.md 보기. 고정 영역은 주인만, 자율 영역은 봇이 고친다");

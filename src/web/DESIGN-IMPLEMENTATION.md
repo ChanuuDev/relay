@@ -13,7 +13,7 @@
 | --- | --- | --- | --- |
 | 1 | 세션 | 열림·포커스 | 상단바 툴바(검색·Provider·상세 필터·검색), 필터 칩(상태는 한글 이름, 고정은 `고정만`), 목록 패널(상태·고정·응답 없음·종료 배지), 상세 패널(복사 4종: 세션 컨텍스트·조회 명령·인계 문서·원본 세션 재개 명령, 개요의 작업 상태·Git 단서·재개 명령, 기록 이력의 상태 배지, 세션 연결의 `세션 흐름`), 상태바(총 건수·저장소 경로·버전·마지막 조회) |
 | 2 | 명령 | 닫힘 | 선택한 세션의 `relay show …` 명령과 다음 대화에 붙여넣을 이어받기 안내(여러 줄), 원본 도구의 재개 명령, 셸 선택, 복사 |
-| 3 | 설정 | 닫힘 | 테마(다크/라이트/시스템), 글자 크기(12–18px, shadcn Select), 바탕화면(`#wallpaper-settings`: 기본·사진 4종·색상 5종·내 사진 여러 장), 셸 종류, 창 배치 초기화, 앱(`#app-settings`: 설치·앱 창 실행 상태), 저장소 정보(`#storage-info`) |
+| 3 | 설정 | 닫힘 | 테마(다크/라이트/시스템), 글자 크기(8–32px, shadcn Select), 바탕화면(`#wallpaper-settings`: 기본·사진 4종·색상 5종·내 사진 여러 장), 셸 종류, 창 배치 초기화, 앱(`#app-settings`: 설치·앱 창 실행 상태), 저장소 정보(`#storage-info`) |
 
 메뉴바 Relay 마크 메뉴에 `Relay 정보…`·`설정…`·`바탕화면 변경…`·`앱으로 설치…`(브라우저가 설치를 제안할 때만)·테마 라디오·`창 배치 초기화`, 앱명 옆 `창` 메뉴에 최소화·최대화·닫기·열린 창 목록을 둡니다(키보드 대체 수단).
 
@@ -24,7 +24,7 @@
 - `lib/desktop-store.ts`: 창 상태(열림·최소화·최대화·좌표·z)와 `localStorage` 영속화. `lib/app-config.ts`: 앱 목록과 기본 배치·최소 크기.
 - `lib/handoff.ts`: 인계 문서(Markdown) 생성. CLI `relay handoff`와 상세의 `인계 문서 복사`가 같은 함수를 씁니다. `lib/resume-command.ts`: 도구별 원본 세션 재개 명령(`claude --resume`, `codex resume`, `grok --resume`). `lib/format.ts`: 상태 이름, `응답 없음` 판정(`isStale`, 6시간), Git 단서 문구.
 - `lib/theme.ts` + `public/theme.js`: 테마 읽기·적용·시스템 구독. CSP가 인라인 스크립트를 막으므로 선적용 스크립트는 별도 자산으로 `<head>`에서 동기 로드합니다.
-- `lib/font-size.ts`: 글자 크기 목록(12–18px)·저장·적용(`DESIGN.md` §4). 첫 렌더 전에는 빈 바탕만 보이므로 선적용 스크립트 없이 `client.tsx`가 렌더 전에 저장값을 적용합니다.
+- `lib/font-size.ts`는 기준 글자 크기(8–32px)와 확대·축소·복원 단축키, 창 간 동기화를 관리합니다. `client.tsx`·`dock.tsx`·`install.ts`가 첫 렌더 전에 저장값을 적용하고, 글자와 여백은 `DESIGN.md` §4의 토큰을 따릅니다.
 - `lib/wallpaper.ts`: 바탕화면 선택(기본·사진·색상·내 사진)의 저장과 내 사진 여러 장의 IndexedDB 보관·축소. 사진 교체는 `components/desktop/wallpaper.tsx`가 로드 뒤 크로스페이드합니다.
 - `lib/pwa.ts` + `public/manifest.webmanifest`·`public/sw.js`: 설치형 앱(`DESIGN.md` §8). 서비스 워커 등록, 설치 제안·앱 창 상태(`useInstall`), 제목 표시줄 통합 변수와 메뉴바 높이(`menuBarHeight`), 메뉴바에 맞춘 `theme-color`(`syncTitlebarColor`).
 - `components/desktop/*`: 배경화면, 메뉴바, 드롭다운, 창·상단바·조작 버튼, 드래그/리사이즈 훅, Dock, Relay 마크.

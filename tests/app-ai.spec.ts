@@ -52,17 +52,17 @@ test("도구가 많은 창의 최소 폭에서도 AI 버튼과 제목이 들어�
   for (const id of ["notes", "activity", "calendar", "blueprint"] as const) {
     await page.locator(`.dock-item[aria-label="${APPS[id].title}"]`).click();
     const win = page.locator(`.window[data-window="${id}"]`);
-    await win.evaluate((el, width) => {
-      el.style.width = width + "px";
-      document.documentElement.style.setProperty("--font-scale", String(18 / 13));
-    }, APPS[id].min.w);
+    await win.evaluate((el, width) => { el.style.width = width + "px"; }, APPS[id].min.w);
     const bar = win.locator(".titlebar");
-    await expect(bar.getByRole("button", ai)).toBeVisible();
-    await expect(bar.locator(".window-title")).toHaveCSS("font-size", "18px");
-    expect(await bar.evaluate(el => {
-      const caption = el.querySelector(".window-caption")!;
-      return el.scrollWidth <= el.clientWidth && caption.scrollWidth <= caption.clientWidth;
-    }), id).toBe(true);
+    for (const size of [18, 32]) {
+      await page.evaluate(px => document.documentElement.style.setProperty("--font-scale", String(px / 13)), size);
+      await expect(bar.locator(".window-title")).toHaveCSS("font-size", size + "px");
+      await expect(bar.getByRole("button", ai)).toBeVisible();
+      expect(await bar.evaluate(el => {
+        const caption = el.querySelector(".window-caption")!;
+        return el.scrollWidth <= el.clientWidth && caption.scrollWidth <= caption.clientWidth;
+      }), id + " " + size).toBe(true);
+    }
   }
 });
 

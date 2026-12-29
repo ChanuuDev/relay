@@ -46,7 +46,7 @@ import { bootTaskNotify, listenNotices } from "./lib/task-notify";
 import { copyText } from "./lib/feedback";
 import { applyTheme, isDark, readTheme, watchSystemTheme } from "./lib/theme";
 import { applyPalette, followLook, readPalette } from "./lib/palette";
-import { applyFontSize, FONT_SIZE_KEY, readFontSize } from "./lib/font-size";
+import { setupFontSize } from "./lib/font-size";
 import { listCustomImages, readWallpaper, WALLPAPER_KEY } from "./lib/wallpaper";
 import { useInstall } from "./lib/install";
 import { setupPwa, syncTitlebarColor } from "./lib/pwa";
@@ -68,8 +68,8 @@ const editing = () => {
 };
 // 제목 표시줄 영역이 바뀌면(설치한 앱에서 제목 표시줄을 숨기거나 보일 때) 창을 메뉴바 아래로 다시 맞춘다.
 setupPwa(() => useDesktop.getState().clampAll(window.innerWidth, window.innerHeight));
-// 저장한 글자 크기는 첫 렌더 전에 적용한다. 그 전에는 빈 바탕만 보이므로 테마처럼 선적용 스크립트가 필요 없다.
-applyFontSize(useUI.getState().fontSize, false);
+// 로그인 화면과 별도 창을 포함해 첫 렌더 전에 적용한다.
+setupFontSize((fontSize) => useUI.setState({ fontSize }));
 applyPalette(useUI.getState().palette, false);
 // 휴대폰 키보드가 뜨면 창을 그 위까지만 채운다.
 watchKeyboard();
@@ -149,7 +149,7 @@ function loadCustomImages(isCancelled = () => false) {
   });
 }
 
-/** 테마·주색·강조색·글자 크기·바탕화면은 창끼리 같다. 다른 창(설정 앱 창, 다른 탭)에서 바꾸면 이 창도 바로 따라간다. */
+/** 테마·주색·강조색·바탕화면은 창끼리 같다. 다른 창(설정 앱 창, 다른 탭)에서 바꾸면 이 창도 바로 따라간다. */
 function useSharedAppearance() {
   useEffect(() => {
     let cancelled = false;
@@ -157,7 +157,6 @@ function useSharedAppearance() {
     const follow = (event: StorageEvent) => {
       if (event.storageArea !== localStorage) return;
       if (followLook(event)) useUI.setState({ theme: readTheme(), palette: readPalette() });
-      else if (event.key === FONT_SIZE_KEY) { const fontSize = readFontSize(); applyFontSize(fontSize, false); useUI.setState({ fontSize }); }
       else if (event.key === WALLPAPER_KEY) { useUI.setState({ wallpaper: readWallpaper() }); loadCustomImages(() => cancelled); }
     };
     window.addEventListener("storage", follow);
