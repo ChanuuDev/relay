@@ -300,6 +300,50 @@ test("백틱·하이픈·번호·인용·코드 블록을 치면 서식으로 �
   expect(errors).toEqual([]);
 });
 
+/** 실제 선택 지점에서 삽입선 중심까지의 거리. */
+async function caretError(chat: Locator) {
+  return chat.locator(".chat-caret").evaluate(line => {
+    const range = document.getSelection()?.getRangeAt(0).getClientRects()[0];
+    if (!range || line.hasAttribute("hidden")) return Infinity;
+    const box = line.getBoundingClientRect();
+    return Math.max(Math.abs(box.left + box.width / 2 - range.left), Math.abs(box.top - range.top), Math.abs(box.bottom - range.bottom));
+  });
+}
+
+for (const theme of ["dark", "light"]) test("채팅 입력 커서는 본문색으로 두껍게 표시되고 선택·줄바꿈·초점을 따른다 " + theme, async ({ page }) => {
+  await page.addInitScript(theme => localStorage.setItem("relay-theme", theme), theme);
+  if (theme === "light") await page.emulateMedia({ reducedMotion: "reduce" });
+  const { chat, input, errors } = await prepare(page);
+  const line = chat.locator(".chat-caret");
+  await input.click();
+  await expect(line).toBeVisible();
+  await expect(line).toHaveCSS("background-color", await input.evaluate(el => getComputedStyle(el).color));
+  expect((await box(line)).width).toBeGreaterThanOrEqual(2);
+  if (theme === "light") await expect(line).toHaveCSS("animation-name", "none");
+  const first = (await box(line)).y;
+  await input.fill("시연 페이지를 확인해 주세요.");
+  await input.press("End");
+  await input.press("Shift+Enter");
+  await page.keyboard.insertText("결과도 알려 주세요.");
+  await expect.poll(() => caretError(chat)).toBeLessThanOrEqual(1);
+  expect((await box(line)).y).toBeGreaterThan(first + 8);
+  await shot(chat.locator(".chat-input"), "chat-caret-" + theme);
+  const end = (await box(line)).x;
+  await input.press("ArrowLeft");
+  await expect.poll(() => caretError(chat)).toBeLessThanOrEqual(1);
+  expect((await box(line)).x).toBeLessThan(end);
+  await input.press("Shift+ArrowLeft");
+  await expect(line).toBeHidden();
+  await input.press("ArrowRight");
+  await expect(line).toBeVisible();
+  await input.fill("자동 줄바꿈도 확인합니다. ".repeat(80));
+  await input.press("Control+End");
+  await expect.poll(() => caretError(chat)).toBeLessThanOrEqual(1);
+  await input.blur();
+  await expect(line).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test("한글을 조합하는 동안의 Enter는 보내지 않고, 서식 줄에서도 조합이 끊기지 않는다", async ({ page, context }) => {
   const { chat, input, id } = await prepare(page);
   const keyboard = await context.newCDPSession(page);
@@ -307,12 +351,14 @@ test("한글을 조합하는 동안의 Enter는 보내지 않고, 서식 줄에�
   await page.keyboard.type("- ");
   for (const text of ["ㅎ", "하", "한"]) await keyboard.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
   await expectTyped(input, "- 한");
+  await expect.poll(() => caretError(chat)).toBeLessThanOrEqual(1);
   // 조합 중의 Enter는 글자를 확정할 뿐이다(브라우저는 229로 알린다).
   await input.evaluate((element) => element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, isComposing: true, bubbles: true, cancelable: true })));
   await keyboard.send("Input.insertText", { text: "한" });
   for (const text of ["ㄱ", "그", "글"]) await keyboard.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
   await keyboard.send("Input.insertText", { text: "글" });
   await expectTyped(input, "- 한글");
+  await expect.poll(() => caretError(chat)).toBeLessThanOrEqual(1);
   await expect(input.locator('[data-kind="bullet"]')).toHaveCount(1);
   await expect(chat.locator('.chat-msg[data-role="user"]')).toHaveCount(1);
   // 다 쓴 뒤의 Enter는 보낸다.

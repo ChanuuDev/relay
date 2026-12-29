@@ -187,11 +187,49 @@ type Props = {
   onFiles(data: DataTransfer): boolean;
 };
 
+/** 조합 중인 글 노드를 건드리지 않고 입력칸 안에 굵은 삽입선을 겹친다. 스크롤은 본문과 함께 움직인다. */
+function followCaret(editor: EditorView, field: HTMLElement, line: HTMLElement) {
+  let frame = 0;
+  const draw = () => {
+    frame = 0;
+    const selection = document.getSelection();
+    if (!document.hasFocus() || !editor.hasFocus() || !selection?.isCollapsed || !selection.rangeCount || !editor.dom.contains(selection.focusNode)) {
+      line.hidden = true;
+      return;
+    }
+    // 조합 중에는 화면의 선택 위치가 편집기 상태보다 먼저 바뀐다. 빈 줄만 편집기의 좌표를 쓴다.
+    const range = selection.getRangeAt(0).getClientRects()[0];
+    const pos = range?.height ? range : editor.coordsAtPos(editor.state.selection.head);
+    const box = field.getBoundingClientRect();
+    if (!box.width || pos.bottom <= pos.top) { line.hidden = true; return; }
+    const scale = field.offsetWidth / box.width;
+    line.style.left = `${Math.round((pos.left - box.left) * scale + field.scrollLeft)}px`;
+    line.style.top = `${Math.round((pos.top - box.top) * scale + field.scrollTop)}px`;
+    line.style.height = `${Math.round((pos.bottom - pos.top) * scale)}px`;
+    line.hidden = false;
+    for (const animation of line.getAnimations()) animation.currentTime = 0;
+  };
+  const update = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  const resize = new ResizeObserver(update);
+  resize.observe(editor.dom);
+  document.addEventListener("selectionchange", update);
+  window.addEventListener("focus", update);
+  window.addEventListener("blur", update);
+  return { update, destroy() {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+    document.removeEventListener("selectionchange", update);
+    window.removeEventListener("focus", update);
+    window.removeEventListener("blur", update);
+  } };
+}
+
 export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEditor(props, ref) {
   const { value, placeholder } = props;
   const latest = useRef(props);
   latest.current = props;
   const field = useRef<HTMLDivElement>(null), mount = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
+  const line = useRef<HTMLSpanElement>(null);
   const handle = useRef<ChatEditorHandle>(null), refreshShown = useRef(() => {});
 
   useLayoutEffect(() => {
@@ -248,6 +286,7 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
       dispatchTransaction(tr) {
         const next = editor.state.apply(tr);
         editor.updateState(next);
+        caret.update();
         const text = textOf(next.doc);
         if (tr.docChanged && text !== latest.current.value) {
           const dropped = contentOf(next.doc).paths.filter((p) => text.slice(p.start, p.end) === p.path).map(({ start, end, kind }) => ({ start, end, kind }));
@@ -298,8 +337,8 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
           if (text) insert(clean(text));
           return true;
         },
-        focus: () => { focused = true; refresh(); return false; },
-        blur: () => { focused = false; refresh(); latest.current.onCaret(null); return false; },
+        focus: () => { focused = true; refresh(); caret.update(); return false; },
+        blur: () => { focused = false; refresh(); caret.update(); latest.current.onCaret(null); return false; },
         compositionend: () => { setTimeout(refresh, 60); return false; },
       },
       // 글 쓰는 칸만 움직인다. 바깥의 대화 자리는 건드리지 않는다.
@@ -313,6 +352,7 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
       },
     });
     view.current = editor;
+    const caret = followCaret(editor, field.current!, line.current!);
     handle.current = {
       focus: () => editor.focus(),
       insertPath: (path, kind, mention) => {
@@ -339,7 +379,7 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
       },
     };
     refreshShown.current = refresh;
-    return () => { view.current = null; editor.destroy(); };
+    return () => { caret.destroy(); view.current = null; editor.destroy(); };
   }, []);
 
   useImperativeHandle(ref, () => ({ focus: () => handle.current?.focus(), insertPath: (...args) => handle.current?.insertPath(...args) ?? false, rewrite: (next) => handle.current?.rewrite(next), format: (kind) => handle.current?.format(kind) }), []);
@@ -357,5 +397,6 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
   return <div className="chat-field" ref={field}>
     {!value && <span className="chat-placeholder" aria-hidden="true">{placeholder}</span>}
     <div ref={mount} />
+    <span ref={line} className="chat-caret" aria-hidden="true" hidden />
   </div>;
 });

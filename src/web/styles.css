@@ -4721,7 +4721,12 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-input:focus-within { outline: none; }
 /* 본문: 위로 자라다가 아홉 줄(모바일 다섯 줄)이나 채팅 칸의 절반 가까이에 이르면 여기서만 구른다. */
 .chat-field { position: relative; min-width: 0; max-height: max(calc(var(--chat-line) * 1.7 + var(--chat-pad-y)), min(calc(var(--chat-line) * var(--chat-lines) + var(--chat-pad-y)), calc(var(--chat-room) * .46))); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; cursor: text; }
-.chat-editor { min-height: calc(var(--chat-line) * 1.7 + var(--chat-pad-y)); padding: var(--chat-pad-top) var(--space-10) var(--chat-pad-bottom); outline: none; color: var(--foreground); caret-color: var(--primary); font-size: var(--fs-14); line-height: var(--chat-line); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.chat-editor { min-height: calc(var(--chat-line) * 1.7 + var(--chat-pad-y)); padding: var(--chat-pad-top) var(--space-10) var(--chat-pad-bottom); outline: none; color: var(--foreground); caret-color: currentColor; font-size: var(--fs-14); line-height: var(--chat-line); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.chat-field:has(> .chat-caret:not([hidden])) > .chat-editor { caret-color: transparent; }
+.chat-caret { position: absolute; z-index: 1; pointer-events: none; user-select: none; transform: translateX(-50%); width: max(2px, calc(var(--fs-14) * .16)); color: var(--foreground); background: currentColor; }
+@keyframes chat-caret-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .48; } }
+@media (prefers-reduced-motion: no-preference) { .chat-caret { animation: chat-caret-pulse 1.1s ease-in-out .6s infinite; } }
+@media (forced-colors: active) { .chat-caret { forced-color-adjust: none; color: CanvasText; } }
 .chat-editor p { margin: 0; }
 .chat-placeholder { position: absolute; inset: var(--chat-pad-top) var(--space-10) auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-14); line-height: var(--chat-line); color: var(--muted-foreground); pointer-events: none; }
 
