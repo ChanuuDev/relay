@@ -25,8 +25,11 @@ export async function openSession(provider: string, providerSessionId: string): 
 export function openLocalFile(filePath: string, name = filePath.split(/[\\/]/).pop() ?? filePath, size: number | null = null) {
   const entry = { name, path: filePath, kind: "file" as const, size, modified: null, hidden: false, link: false };
   if (viewerKind(entry)) { useViewer.getState().open(entry); return; }
-  openApp("files", { path: parentOf(filePath) ?? "/", select: filePath });
+  revealLocalFile(filePath);
 }
+
+/** 파일 형식과 관계없이 상위 폴더에서 해당 파일을 선택한다. */
+export const revealLocalFile = (filePath: string) => openApp("files", { path: parentOf(filePath) ?? "/", select: filePath });
 
 /** 이 PC의 폴더를 파일 탐색기에서 연다. */
 export const openLocalFolder = (folder: string) => openApp("files", { path: folder });

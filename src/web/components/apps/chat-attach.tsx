@@ -11,6 +11,7 @@ import { imageFilesOf } from "../../lib/note-images";
 import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession } from "../../lib/chat-open";
 import { draftKeyOf, useChat, type ChatAttachment } from "../../lib/chat";
 import { useImageMenu, useLightbox } from "../../lib/chat-lightbox";
+import { AttachmentMenu } from "./chat-attachment-menu";
 import { touchScreen } from "../../lib/touch";
 import { useMobileApp } from "../../mobile/slots";
 
@@ -63,10 +64,10 @@ function uploadUrl(item: ChatAttachment): string | null {
 }
 
 /** 첨부를 누르면: 올린 그림은 그 자리에서 크게, 메모는 메모 창에서, 파일은 뷰어 창에서, 블루프린트·세션은 그 창에서, 다른 채팅은 이 창에서 연다. */
-export function openAttachment(item: ChatAttachment, draft?: string | null) {
+export function openAttachment(item: ChatAttachment, draft?: string | null, deviceId?: string) {
   const say = useChat.getState().say;
   const picture = uploadUrl(item);
-  if (picture) { useLightbox.getState().show({ src: picture, name: item.name, draft }); return; }
+  if (picture) { useLightbox.getState().show({ src: picture, name: item.name, draft, path: item.path, deviceId }); return; }
   if (item.kind === "blueprint") {
     if (!item.id || !openBlueprint(item.id)) say("블루프린트를 찾지 못했습니다. 지워졌을 수 있습니다.");
     return;
@@ -90,8 +91,10 @@ export function openAttachment(item: ChatAttachment, draft?: string | null) {
 }
 
 /** 첨부 칩. onRemove가 있으면 보내기 전의 칩(빼기 단추), 없으면 보낸 말에 붙은 칩이다. */
-export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatAttachment[]; onRemove?: (item: ChatAttachment) => void; pending?: number }): ReactNode {
+export function AttachmentChips({ items, deviceId, onRemove, pending = 0 }: { items: ChatAttachment[]; deviceId?: string; onRemove?: (item: ChatAttachment) => void; pending?: number }): ReactNode {
+  const [menu, setMenu] = useState<{ item: ChatAttachment; anchor: HTMLElement; left: number; top: number } | null>(null);
   if (!items.length && !pending) return null;
+  const draft = (anchor: HTMLElement) => anchor.closest(".chat-layout") ? draftKeyOf(useChat.getState().view) : null;
   return <ul className="chat-chips" aria-label="첨부">
     {items.map((item) => {
       const Icon = ATTACHMENT_ICONS[item.kind];
@@ -103,17 +106,23 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
       </>;
       return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} data-tooltip={`${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
         <button type="button" className="chat-chip-open" aria-label={`${ATTACHMENT_LABELS[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`}
-          onClick={(e) => openAttachment(item, e.currentTarget.closest(".chat-layout") ? draftKeyOf(useChat.getState().view) : null)}
-          onContextMenu={picture ? (event) => {
+          onClick={(e) => openAttachment(item, draft(e.currentTarget), deviceId)}
+          onContextMenu={(event) => {
             if (document.documentElement.hasAttribute("data-mobile-shell")) return;
             event.preventDefault();
             event.stopPropagation();
-            useImageMenu.getState().open({ picture: { src: picture, name: item.name }, x: event.clientX, y: event.clientY });
-          } : undefined}>{body}</button>
+            const anchor = event.currentTarget, box = anchor.getBoundingClientRect();
+            const left = event.clientX || box.left, top = event.clientY || box.bottom;
+            if (picture) {
+              useImageMenu.getState().open({ picture: { src: picture, name: item.name, draft: draft(anchor), path: item.path, deviceId }, x: left, y: top });
+            } else setMenu({ item, anchor, left, top });
+          }}>{body}</button>
         {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
       </li>;
     })}
     {pending > 0 && <li className="chat-chip" data-kind="pending" role="status"><span className="chat-chip-spin" aria-hidden="true" /><span className="chat-chip-name">올리는 중{pending > 1 ? ` ${pending}개` : ""}</span></li>}
+    {menu && <AttachmentMenu item={menu.item} anchor={menu.anchor} position={menu} deviceId={deviceId}
+      open={() => openAttachment(menu.item, draft(menu.anchor), deviceId)} close={() => setMenu(null)} />}
   </ul>;
 }
 

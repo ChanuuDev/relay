@@ -1,4 +1,4 @@
-import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
 import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MessageSquareDot, MonitorOff, PanelLeft, PanelRight, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -7,6 +7,7 @@ import { Window } from "../desktop/window";
 import { CHAT_TREE_DRAG, ChatFiles } from "./chat-files";
 import { ChatChanges, ReplyChanges } from "./git-links";
 import { ChatSections, useChatOrder, type ChatDrag } from "./chat-sections";
+import { useChatSidebarMenu, type SidebarMenu } from "./chat-sidebar-menu";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -18,7 +19,6 @@ import { openLocalFile } from "../../lib/chat-open";
 import { barePath, peerPath } from "../../lib/files";
 import { localPathOfUrl, memoLinkOf, reservedMemoLink, resolveLocalPaths } from "../../lib/chat-markdown";
 import { checkNoteLink, openNote } from "../../lib/notes";
-import { pictureName, useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { markdownExtensions } from "./markdown";
 import { AttachmentChips, fileAttachment, type TreeEntry } from "./chat-attach";
 import type { ChatEditorHandle } from "./chat-editor";
@@ -38,9 +38,7 @@ import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-composer";
 import { BotSettingsDialog } from "./chat-bot-settings";
 import { ChatPictures } from "./chat-lightbox";
-import { ChatLinkMenu, replyLinkAt, type ReplyLink } from "./chat-link-menu";
-import { PropertiesDialog } from "./files-properties";
-import { copyText } from "../../lib/feedback";
+import { useMessageMenu } from "./chat-link-menu";
 import { useSoleHost } from "../../lib/sole-host";
 import { useChatPanel } from "../../lib/chat-panel";
 import { whileShown } from "../../lib/awake";
@@ -248,6 +246,7 @@ function ChatAwayBar() {
 }
 
 function ChatSidebar() {
+  const menu = useChatSidebarMenu();
   const botsLoaded = useChat((state) => state.botsLoaded);
   const threads = useChat((state) => state.threads);
   const expanded = useChat((state) => state.expanded);
@@ -273,14 +272,14 @@ function ChatSidebar() {
   }
 
   return <aside className="chat-sidebar material-chrome" aria-label="봇과 지난 채팅" tabIndex={-1}>
-    <ChatSections spaces={spaced && <SpaceSection activeThread={view.kind === "thread" ? view.id : null} activeSpace={view.kind === "space" ? view.id : null} />}
+    <ChatSections spaces={spaced && <SpaceSection menu={menu.events} activeThread={view.kind === "thread" ? view.id : null} activeSpace={view.kind === "space" ? view.id : null} />}
     spaceTools={<button type="button" className="chat-icon-button" aria-label="새 스페이스" data-tooltip="새 스페이스" disabled={offline} onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button>}
     botTools={<>
         {canMake && <button type="button" className="chat-icon-button" aria-label="봇 만들기" data-tooltip="Relay 봇 만들기" onClick={make}><Plus aria-hidden="true" /></button>}
         <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" data-tooltip="봇 목록 새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
     </>}
     bots={groups.length ? <ul className="chat-bots" aria-label="봇">
-      {ordered.map(({ id, item: group, drag }) => <BotGroup key={id} drag={drag} group={group} open={Boolean(expanded[group.bot.id])}
+      {ordered.map(({ id, item: group, drag }) => <BotGroup key={id} menu={menu.events} drag={drag} group={group} open={Boolean(expanded[group.bot.id])}
         activeThread={view.kind === "thread" ? view.id : null} drafting={view.kind === "draft" && view.bot.id === group.bot.id} />)}
     </ul> : <div className="chat-empty chat-empty-side">
       <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
@@ -296,7 +295,7 @@ function ChatSidebar() {
     recent={
       <ul className="chat-recent" aria-label="최근 대화">
         {recent.map((thread) => <li key={thread.id}>
-          <button type="button" className="chat-thread" aria-current={view.kind === "thread" && thread.id === view.id ? "true" : undefined}
+          <button type="button" className="chat-thread" {...menu.events({ thread })} aria-current={view.kind === "thread" && thread.id === view.id ? "true" : undefined}
             data-tooltip={thread.targetName + "\n" + (thread.preview || thread.title)} onClick={() => useChat.getState().select(thread.id)}>
             <span className="chat-thread-title">{thread.title || thread.targetName}</span>
             {thread.asking ? <AskingMark /> : thread.state !== "idle" ? <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중" : "실패"} />
@@ -310,17 +309,18 @@ function ChatSidebar() {
       <span>{status === "offline" ? "서버 연결 대기" : status === "away" ? "PC 연결 대기" : `${pc ? `${pc.name} · ` : ""}봇 ${listed.length}개 · 채팅 ${threads.length}개`}</span>
       <span className="chat-footer-dot" data-state={troubled ? "warn" : "ok"} aria-hidden="true" />
     </div>
+    {menu.popup}
   </aside>;
 }
 
-function BotGroup({ group, open, activeThread, drafting, drag }: { group: ChatGroup; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag }) {
+function BotGroup({ group, open, activeThread, drafting, drag, menu }: { group: ChatGroup; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag; menu: SidebarMenu }) {
   const { bot, threads, missing } = group;
   const working = threads.some((thread) => thread.state === "working");
   const asking = threads.some((thread) => thread.asking);
   const relayBot = bot.adapterId === NATIVE_ADAPTER && !missing;
   return <Collapsible asChild open={open} onOpenChange={() => useChat.getState().toggle(bot.id)}>
     <li className="chat-bot" data-missing={missing ? "" : undefined} data-status={bot.status}>
-      <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
+      <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row} {...menu({ group, open })}>
         <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
           data-tooltip={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
           <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
@@ -338,7 +338,7 @@ function BotGroup({ group, open, activeThread, drafting, drag }: { group: ChatGr
       <CollapsibleContent>
         <ul className="chat-threads" aria-label={`${withParticle(bot.name, "과", "와")}의 지난 채팅`}>
           {threads.length ? threads.map((thread) => <li key={thread.id}>
-            <button type="button" className="chat-thread" aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
+            <button type="button" className="chat-thread" {...menu({ thread })} aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
               onClick={() => useChat.getState().select(thread.id)} data-tooltip={thread.preview || thread.title}>
               <span className="chat-thread-title">{thread.title}</span>
               {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
@@ -630,8 +630,7 @@ const replyExtensions = () => markdownExtensions({
 /** 봇의 답 한 편. 글이 같으면 다시 그리지 않는다(목록이 1초마다 새로 그려져도 그림과 펼친 접기가 유지된다). */
 const ReplyBody = memo(function ReplyBody({ text, deviceId }: { text: string; deviceId?: string }) {
   const content = useMemo(() => resolveLocalPaths(text, deviceId), [text, deviceId]);
-  const [link, setLink] = useState<ReplyLink | null>(null);
-  const [properties, setProperties] = useState<string | null>(null);
+  const context = useMessageMenu(text, deviceId, follow);
   const [failure, setFailure] = useState<{ url: string; retry: boolean } | null>(null);
   const pending = useRef<{ url: string } | null>(null);
   useEffect(() => () => { pending.current = null; }, [content]);
@@ -641,6 +640,14 @@ const ReplyBody = memo(function ReplyBody({ text, deviceId }: { text: string; de
     extensions, content, contentType: "markdown", editable: false, injectCSS: false, immediatelyRender: true, shouldRerenderOnTransaction: false,
     editorProps: { attributes: { class: "note-prose chat-prose" } },
   }, [content]);
+  // 코드 블록은 React 포털에서 그려져 EditorContent의 합성 이벤트를 거치지 않는다.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const root = editor.view.dom;
+    const show = (event: MouseEvent) => context.openAt(event, root);
+    root.addEventListener("contextmenu", show, true);
+    return () => root.removeEventListener("contextmenu", show, true);
+  }, [editor, context.openAt]);
   async function follow(url: string) {
     if (pending.current?.url === url) return;
     const request = pending.current = { url };
@@ -655,41 +662,17 @@ const ReplyBody = memo(function ReplyBody({ text, deviceId }: { text: string; de
     else setFailure({ url, retry: result === "offline" });
   }
   return <>
-    <EditorContent editor={editor} className="chat-reply" onClick={enlarge} onContextMenu={(event) => {
-      if (document.documentElement.hasAttribute("data-mobile-shell")) return;
-      const target = replyLinkAt(event);
-      if (!target) return openImageMenu(event);
-      event.preventDefault();
-      event.stopPropagation();
-      setLink(target);
-    }}
+    <EditorContent editor={editor} className="chat-reply" onClick={context.enlarge}
       onClickCapture={(event) => {
         const url = (event.target as Element).closest<HTMLAnchorElement>("a[data-internal-link]")?.dataset.internalLink;
         if (url) { event.preventDefault(); event.stopPropagation(); void follow(url); }
       }} />
-    {link && <ChatLinkMenu link={link} deviceId={deviceId} follow={follow} properties={setProperties} close={() => setLink(null)} />}
-    {properties && <PropertiesDialog path={properties} onClose={() => setProperties(null)} onCopy={copyText} />}
+    {context.menu}
     {failure && <div className="chat-link-failure" role="status">
       {failure.retry ? <>연결을 확인한 뒤 다시 시도해 주세요.<button type="button" onClick={() => void follow(failure.url)}>다시 시도</button></> : "이 메모를 열 수 없어요."}
     </div>}
   </>;
 });
-
-/** 답 속의 그림을 누르면 크게 본다. 링크를 건 그림은 링크를 따라가고, 읽지 못한 그림은 그대로 둔다. */
-function enlarge(event: MouseEvent<HTMLElement>) {
-  const image = event.target as HTMLElement;
-  if (!(image instanceof HTMLImageElement) || !image.naturalWidth || image.closest("a")) return;
-  useLightbox.getState().show({ src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src), draft: draftKeyOf(useChat.getState().view) });
-}
-
-/** 데스크톱에서 답 속의 그림을 오른쪽 클릭하면 저장 팝오버를 띄운다. */
-function openImageMenu(event: MouseEvent<HTMLElement>) {
-  const image = event.target as HTMLElement;
-  if (!(image instanceof HTMLImageElement) || !image.naturalWidth) return;
-  event.preventDefault();
-  event.stopPropagation();
-  useImageMenu.getState().open({ picture: { src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src) }, x: event.clientX, y: event.clientY });
-}
 
 /** 도구 이름으로 고르는 작은 그림. 이름은 봇을 돌리는 에이전트마다 다르므로 머리 낱말로 가린다. */
 const TOOL_ICONS: Array<[RegExp, LucideIcon]> = [
@@ -1121,7 +1104,7 @@ export function RoomReply({ message, steps, from, historyAt, name, tag, actions,
     {!history && unsure && threadId && <UnsureCard threadId={threadId} text={message.error} />}
     {!history && !pending && <>
       {message.text ? <ReplyBody text={message.text} deviceId={message.deviceId} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
-      <AttachmentChips items={message.attachments} />
+      <AttachmentChips items={message.attachments} deviceId={message.deviceId} />
       {message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
         {halted ? <CircleStop aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
         <span>{message.error || "답을 받지 못했습니다."}</span>
@@ -1153,8 +1136,8 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
   useSeconds(pending);
 
   if (message.role === "user") return <article className="chat-msg" data-message-id={message.id} data-role="user" aria-label="내가 보낸 말">
-    <AttachmentChips items={message.attachments} />
-    {message.text && <div className="chat-bubble-line"><CopyMessage text={message.text} kind="sent" /><UserBubble text={message.text} attachments={message.attachments} paths={pathsOf(message)} relayBotId={relayBotId} /></div>}
+    <AttachmentChips items={message.attachments} deviceId={message.deviceId ?? thread?.deviceId} />
+    {message.text && <div className="chat-bubble-line"><CopyMessage text={message.text} kind="sent" /><UserBubble text={message.text} deviceId={message.deviceId ?? thread?.deviceId} attachments={message.attachments} paths={pathsOf(message)} relayBotId={relayBotId} /></div>}
     {message.state === "working" && <span className="chat-send-state" role="status">전송 대기 · 현재 작업이 끝나면 전달됩니다</span>}
     {message.state === "failed" && <span className="chat-send-state" role="alert">미전송 · {message.error}</span>}
     {message.state === "done" && message.delivered === false && message.error && <span className="chat-send-state" data-tone="warn" role="status">전달 미확인 · {message.error}</span>}

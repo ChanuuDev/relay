@@ -13,6 +13,7 @@ import { canConfigureBots, useNativeBots } from "../../lib/native-bots";
 import { useSoleHost } from "../../lib/sole-host";
 import { agoOf, AskingMark, useBotDialog } from "./chat-bots";
 import { useChatOrder, type ChatDrag } from "./chat-sections";
+import type { SidebarMenu } from "./chat-sidebar-menu";
 import { BotProfile } from "./bot-profile";
 import { FolderPickerDialog } from "./folder-picker";
 
@@ -23,22 +24,22 @@ const textOf = (error: unknown) => (error instanceof Error ? error.message : "�
 export const workDirText = (space: Pick<ChatSpace, "workDir" | "workDirName">) => (!space.workDir ? null : space.workDir.startsWith("relay-device://") ? space.workDirName ?? "폴더" : space.workDir);
 
 /** 왼쪽 목록의 스페이스 묶음. 스페이스의 채팅은 봇으로 나누지 않고 최근 순으로 보인다. */
-export function SpaceSection({ activeThread, activeSpace }: { activeThread: string | null; activeSpace: string | null }) {
+export function SpaceSection({ activeThread, activeSpace, menu }: { activeThread: string | null; activeSpace: string | null; menu: SidebarMenu }) {
   const items = useSpaces((state) => state.items);
   const closed = useSpaces((state) => state.closed);
   const threads = useChat((state) => state.threads);
   const ordered = useChatOrder("spaces", items, (space) => space.id);
   return items.length ? <ul className="chat-bots chat-spaces" aria-label="스페이스">
-    {ordered.map(({ id, item: space, drag }) => <SpaceGroup key={id} drag={drag} space={space} threads={threadsOf(threads, id)} open={!closed[id]} activeThread={activeThread} drafting={activeSpace === id} />)}
+    {ordered.map(({ id, item: space, drag }) => <SpaceGroup key={id} menu={menu} drag={drag} space={space} threads={threadsOf(threads, id)} open={!closed[id]} activeThread={activeThread} drafting={activeSpace === id} />)}
   </ul> : <p className="chat-spaces-empty">스페이스로 채팅을 묶고, 질문마다 배치한 봇을 골라 보냅니다.</p>;
 }
 
-function SpaceGroup({ space, threads, open, activeThread, drafting, drag }: { space: ChatSpace; threads: ChatThread[]; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag }) {
+function SpaceGroup({ space, threads, open, activeThread, drafting, drag, menu }: { space: ChatSpace; threads: ChatThread[]; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag; menu: SidebarMenu }) {
   const working = threads.some((thread) => thread.state === "working"), asking = threads.some((thread) => thread.asking);
   const folder = workDirText(space);
   return <Collapsible asChild open={open} onOpenChange={() => useSpaces.getState().toggle(space.id)}>
     <li className="chat-bot chat-space" data-space={space.id}>
-      <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
+      <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row} {...menu({ space, open })}>
         <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
           data-tooltip={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
           <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
@@ -55,7 +56,7 @@ function SpaceGroup({ space, threads, open, activeThread, drafting, drag }: { sp
       <CollapsibleContent>
         <ul className="chat-threads" aria-label={`${space.name} 스페이스의 채팅`}>
           {threads.length ? threads.map((thread) => <li key={thread.id}>
-            <button type="button" className="chat-thread" aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
+            <button type="button" className="chat-thread" {...menu({ thread })} aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
               onClick={() => useChat.getState().select(thread.id)} data-tooltip={`${thread.preview || thread.title}\n${thread.targetName}`}>
               <span className="chat-thread-title">{thread.title}</span>
               {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>

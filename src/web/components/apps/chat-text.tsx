@@ -8,6 +8,7 @@ import { barePath } from "../../lib/files";
 import { commandsKey, useChatCommands, type CommandOwner } from "../../lib/chat-commands";
 import { chatFormatted, chatLines, chatSpans, type ChatLine } from "../../lib/chat-format";
 import { useNativeBots } from "../../lib/native-bots";
+import { useMessageMenu } from "./chat-link-menu";
 
 /* 사람이 쓴 말을 그린다. 입력창과 같은 규칙(lib/chat-format.ts)으로 서식을 읽고, 봇이 알아듣는 `/스킬`과 `@파일`을 표시한다. */
 
@@ -132,14 +133,19 @@ export function useKnown(bot: CommandOwner | undefined) {
 const LONG_TEXT = 900;
 const LONG_LINES = 16;
 
-export function UserBubble({ text, attachments, relayBotId, paths }: { text: string; attachments: readonly ChatAttachment[]; relayBotId: string | null; paths?: DroppedPath[] }) {
+export function UserBubble({ text, attachments, relayBotId, paths, deviceId }: { text: string; attachments: readonly ChatAttachment[]; relayBotId: string | null; paths?: DroppedPath[]; deviceId?: string }) {
   const long = text.length > LONG_TEXT || text.split("\n").length > LONG_LINES;
+  const context = useMessageMenu(text, deviceId);
   const [open, setOpen] = useState(false);
   const known = useKnown(useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined)));
   const body = useMemo(() => <ChatText text={text} tokens={tokensOf(text, attachments, known, paths)} />, [text, attachments, known, paths]);
-  if (!long) return <div className="chat-bubble">{body}</div>;
-  return <div className="chat-bubble chat-bubble-long" data-open={open || undefined}>
-    <div className="chat-bubble-text">{body}</div>
-    <button type="button" className="chat-bubble-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "모두 보기"}<ChevronDown aria-hidden="true" /></button>
-  </div>;
+  return <>
+    <div className={long ? "chat-bubble chat-bubble-long" : "chat-bubble"} data-open={open || undefined} onContextMenu={(event) => context.openAt(event, event.currentTarget)}>
+      {long ? <>
+        <div className="chat-bubble-text">{body}</div>
+        <button type="button" className="chat-bubble-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "모두 보기"}<ChevronDown aria-hidden="true" /></button>
+      </> : body}
+    </div>
+    {context.menu}
+  </>;
 }

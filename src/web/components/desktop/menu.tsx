@@ -39,12 +39,23 @@ export function followPointer(menu: HTMLElement, target: EventTarget | null) {
 /** 메뉴바 자체가 backdrop 루트라 메뉴는 body로 포털한다(유리가 창을 제대로 흐리게 만든다).
  *  전면 오버레이가 바깥 클릭을 삼켜서 뒤에 있는 창이 실수로 눌리지 않는다.
  *  닫기는 종료 트윈(§3-D1) 뒤에 언마운트하지만, 오버레이는 즉시 걷는다. */
-export function DesktopMenu({ items, position, leaving, onClose, onExited, className }: {
+export function DesktopMenu({ items, position, leaving, onClose, onExited, className, contextMenu }: {
   items: MenuEntry[]; position: { left: number; top: number }; leaving: boolean;
-  onClose: (returnFocus: boolean) => void; onExited: () => void; className?: string;
+  onClose: (returnFocus: boolean) => void; onExited: () => void; className?: string; contextMenu?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { focusMenuOnOpen(ref.current); }, []);
+  // 우클릭 메뉴는 다음 대상에 바로 우클릭할 수 있게 뒤의 항목을 가리지 않는다.
+  useEffect(() => {
+    if (!contextMenu || leaving) return;
+    function outside(event: PointerEvent) {
+      if (ref.current?.contains(event.target as Node)) return;
+      if (event.button === 2) onExited();
+      else onClose(false);
+    }
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [contextMenu, leaving, onClose, onExited]);
   useGSAP(() => {
     if (!leaving) { enterMenu(ref.current); return; }
     void exitMenu(ref.current).then(onExited);
@@ -64,8 +75,9 @@ export function DesktopMenu({ items, position, leaving, onClose, onExited, class
   }
 
   return createPortal(<>
-    {leaving ? null : <div className="menu-overlay" onPointerDown={(event) => { event.preventDefault(); onClose(true); }} />}
+    {leaving || contextMenu ? null : <div className="menu-overlay" onPointerDown={(event) => { event.preventDefault(); onClose(true); }} />}
     <div ref={ref} role="menu" tabIndex={-1} className={cn("desktop-menu material-menu", className)} onKeyDown={onKeyDown}
+      onContextMenu={contextMenu ? (event) => { event.preventDefault(); event.stopPropagation(); } : undefined}
       onPointerMove={(event) => followPointer(event.currentTarget, event.target)} onPointerLeave={(event) => followPointer(event.currentTarget, null)}
       data-leaving={leaving ? "" : undefined}
       style={{ left: Math.max(4, Math.min(position.left, window.innerWidth - 220)), top: position.top }}>
