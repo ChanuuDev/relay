@@ -564,7 +564,8 @@ export class SemanticIndex {
       if (passage && passage.at >= 0 && (local.has(id) || passage.exact)) {
         const line = doc.note.body.slice(0, passage.at).split("\n").length;
         const masked = redactSecrets(doc.note.body).text.split("\n")[line - 1] ?? "";
-        const plain = plainLine(masked).replace(/\s+/g, " ");
+        // 기존 발췌와 같이 소제목은 건너뛰고 아래에서 본문 문장을 고른다.
+        const plain = headingOf(masked) ? "" : plainLine(masked).replace(/\s+/g, " ");
         const focus = passage.at - doc.note.body.lastIndexOf("\n", passage.at) - 1;
         const from = Math.max(0, Math.min(plain.length - 210, focus - 45));
         const snippet = (from ? "…" : "") + plain.slice(from, from + 210) + (plain.length > from + 210 ? "…" : "");

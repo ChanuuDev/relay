@@ -8,6 +8,13 @@ const search = (query: string, extra: Partial<SearchRequest> = {}): SearchReques
 const withVector = (query: string, key: string, extra: Partial<SearchRequest> = {}) => search(query, { queryVector: encodeVector(fakeVector(query)), modelKey: key, ...extra });
 
 describe("본문 구절과 수량", () => {
+  test("소제목만 맞을 때는 기존 CLI처럼 첫 본문 문장을 발췌한다", async () => {
+    const { port, index } = engine();
+    port.put({ id: "n-heading", title: "설계 글", body: "# 설계\n\n본문 「따옴표」\n" });
+    const result = await index.search(search("설계"));
+    expect(result.items[0]?.matches).toEqual([{ headingPath: "", lineStart: 1, lineEnd: 1, snippet: "본문 「따옴표」" }]);
+  });
+
   test("간격이 제목에 반복돼도 본문 수량과 가까운 설명을 찾아 해당 줄을 보여 준다", async () => {
     const { port, index } = engine();
     port.put(
