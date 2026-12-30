@@ -67,7 +67,8 @@ if (live) {
         }
         else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models, commands } } })}\n`);
         else if (line.type === "control_request" && line.request?.subtype === "get_usage") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
-          subscription_type: "max", rate_limits_available: true, rate_limits: process.env.FAKE_EMPTY_USAGE ? null : { five_hour: { utilization: 41, resets_at: new Date(Date.now() + 2 * 3_600_000).toISOString() }, seven_day: { utilization: 92, resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() }, seven_day_opus: null } } } })}\n`);
+          subscription_type: "max", rate_limits_available: true, rate_limits: process.env.FAKE_EMPTY_USAGE ? null : { five_hour: { utilization: 41, resets_at: new Date(Date.now() + 2 * 3_600_000).toISOString() }, seven_day: { utilization: 92, resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() }, seven_day_opus: null,
+            limits: [{ kind: "weekly_scoped", percent: 14, resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString(), scope: { model: { display_name: "Fable", id: null } } }] } } } })}\n`);
         else if (line.type === "control_response") {
           const id = line.response?.request_id ?? "";
           replies.set(id, (replies.get(id) ?? 0) + 1);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseExcludedRanges, parseLaunchUrl, portFailure, reservedPortRange } from "../src/web/control";
+import { parseExcludedRanges, parseLaunchUrl, portFailure, probe, reservedPortRange } from "../src/web/control";
 
 const NETSH = `
 프로토콜 tcp 포트 제외 범위
@@ -29,6 +29,23 @@ describe("Web server control", () => {
     expect(plain.code).toBe("PORT_IN_USE"); expect(plain.exitCode).toBe(6);
     const range = reservedPortRange(65535);
     expect(range).toBeNull();
+  });
+
+  test("도는 봇은 다시 뜬 서버가 이어 읽는다고 알린 서버만, 업데이트할 때만 넘긴다", async () => {
+    let headers: Record<string, string> = {};
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("{}", { headers: { "Relay-Pid": "1", ...headers } }) });
+    const url = `http://127.0.0.1:${server.port}`;
+    try {
+      headers = { "Relay-Activity": "busy", "Relay-Restart": "safe" };
+      expect(await probe(url, 1500, "safe")).toMatchObject({ kind: "relay", pid: 1 });
+      await expect(probe(url, 1500, "idle")).rejects.toThrow("봇 작업이 끝났는지");
+      expect((await probe(url)).kind).toBe("relay");
+      // 끊기는 일이 있거나, 이 값을 모르는 옛 서버거나, 상태를 읽지 못했으면 기다린다.
+      const held: Record<string, string>[] = [{ "Relay-Activity": "busy", "Relay-Restart": "hold" }, { "Relay-Activity": "busy" }, { "Relay-Activity": "unknown", "Relay-Restart": "hold" }];
+      for (headers of held) await expect(probe(url, 1500, "safe"), JSON.stringify(headers)).rejects.toThrow("봇 작업이 끝났는지");
+      headers = { "Relay-Activity": "idle", "Relay-Restart": "safe" };
+      expect((await probe(url, 1500, "idle")).kind).toBe("relay");
+    } finally { server.stop(true); }
   });
 
   test("parseLaunchUrl accepts only relay://web with a user port", () => {

@@ -141,6 +141,12 @@ export class ChatExecutor {
     return false;
   }
 
+  /** 다른 앱의 봇에게 말을 건네는 중이다. 지금 서버가 꺼지면 닿았는지 알 수 없다. 이 PC의 봇은 장부와 일지로 이어 간다. */
+  get sendingNow() {
+    for (const entry of this.entries.values()) if (!entry.settled && entry.external?.phase === "sending") return true;
+    return false;
+  }
+
   start(): void {
     if (this.closed || this.running) return;
     if (!this.lock.take()) { this.later(() => this.start(), 10_000); return; }

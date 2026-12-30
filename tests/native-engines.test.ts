@@ -313,6 +313,11 @@ describe("에이전트 목록", () => {
     expect(claudeUsage(answer({ subscription_type: "max", rate_limits: {
       five_hour: { utilization: 41, resets_at: "2026-12-11T12:00:00Z" }, seven_day: { utilization: 130, resets_at: null }, seven_day_opus: { utilization: 7 }, seven_day_sonnet: null, seven_day_other: { utilization: 9 }, extra_usage: { utilization: 5 },
     } }))).toEqual({ plan: "max", windows: [{ label: "5시간", ratio: 0.41, resetsAt: Date.parse("2026-12-11T12:00:00Z") / 1000 }, { label: "7일", ratio: 1 }, { label: "7일", ratio: 0.07, group: "Opus" }] });
+    // 새 CLI는 모델마다 따로 둔 7일 한도를 목록으로 알려 준다. 전체 한도와 이미 읽은 모델은 겹쳐 싣지 않는다.
+    const scoped = (name: string | null, percent: number, kind = "weekly_scoped") => ({ kind, percent, resets_at: null, scope: name && { model: { display_name: name, id: null } } });
+    expect(claudeUsage(answer({ rate_limits: { five_hour: { utilization: 20 }, seven_day_opus: { utilization: 7 },
+      limits: [scoped(null, 20, "session"), scoped(null, 8, "weekly_all"), scoped("Opus", 7), scoped("Fable", 14), scoped("<b>", 3)] } })))
+      .toEqual({ windows: [{ label: "5시간", ratio: 0.2 }, { label: "7일", ratio: 0.07, group: "Opus" }, { label: "7일", ratio: 0.14, group: "Fable" }] });
     // API 키로 쓰는 계정에는 한도가 없다.
     expect(claudeUsage(answer({ rate_limits: null }))).toEqual({ windows: [] });
     expect(claudeUsage(answer({}, "init"))).toBeNull();
@@ -325,7 +330,7 @@ describe("에이전트 목록", () => {
     expect(antigravityUsage({ command: { data: { groups: [
       { name: "Gemini Models", buckets: [{ window: "weekly", remaining_fraction: 0.75 }, { window: "5h", remaining_fraction: 0.5 }, { window: "monthly", remaining_fraction: 0 }] },
       { name: "Claude and GPT models", buckets: [{ window: "5h", remaining_fraction: 1 }] },
-    ] } } })).toEqual({ windows: [{ label: "5시간", ratio: 0.5, group: "Gemini" }, { label: "7일", ratio: 0.25, group: "Gemini" }, { label: "5시간", ratio: 0, group: "Claude·GPT" }] });
+    ] } } })).toEqual({ windows: [{ label: "5시간", ratio: 0.5, group: "Gemini" }, { label: "7일", ratio: 0.25, group: "Gemini" }, { label: "5시간", ratio: 0, group: "Claude/GPT" }] });
     expect(antigravityUsage({ status: "ERROR" })).toBeNull();
   });
 

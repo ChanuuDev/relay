@@ -42,8 +42,9 @@ impl Drop for Download {
     }
 }
 
-fn idle(status: &Value) -> Result<()> {
-    if status["idle"] != true {
+// 직접 누른 업데이트는 다시 뜬 서버가 이어 읽는 봇 작업을 기다리지 않는다.
+fn idle(status: &Value, manual: bool) -> Result<()> {
+    if status["idle"] != true && !(manual && status["resumable"] == true) {
         return Err("busy");
     }
     if status["remote"] == true && (status["reachable"] != true || status["pending"] != 0) {
@@ -56,7 +57,7 @@ fn install_guard() -> Result<std::sync::MutexGuard<'static, ()>> {
     INSTALL.try_lock().map_err(|_| "busy")
 }
 
-pub fn install(window: WebviewWindow, release: String) -> Result<()> {
+pub fn install(window: WebviewWindow, release: String, manual: bool) -> Result<()> {
     let _install = install_guard()?;
     let app = window.app_handle();
     let trial = app.state::<Trial>();
@@ -79,7 +80,7 @@ pub fn install(window: WebviewWindow, release: String) -> Result<()> {
         return Err("denied");
     }
     let runtime = trial.runtime();
-    idle(&runtime.status().map_err(|_| "server")?)?;
+    idle(&runtime.status().map_err(|_| "server")?, manual)?;
 
     // 설치 도우미는 서명과 파일을 확인한 뒤 허가를 기다린다. 파이프가 끊기면 설치하지 않는다.
     let script: Vec<u8> = include_str!("update.ps1")
@@ -159,7 +160,7 @@ pub fn install(window: WebviewWindow, release: String) -> Result<()> {
                 return Err("unsaved");
             }
         }
-        idle(&runtime.status().map_err(|_| "server")?)?;
+        idle(&runtime.status().map_err(|_| "server")?, manual)?;
         // Pass only window roles to the one restart, never URLs or document contents.
         let visible = frozen
             .iter()
@@ -218,9 +219,19 @@ fn concurrent_window_update_and_cancel() {
 #[test]
 fn update_requires_idle_and_empty_outbox() {
     use serde_json::json;
-    assert!(idle(&json!({"idle":true,"remote":false})).is_ok());
-    assert!(idle(&json!({"idle":false,"remote":false})).is_err());
-    assert!(idle(&json!({"idle":true,"remote":true,"pending":0,"reachable":true})).is_ok());
+    assert!(idle(&json!({"idle":true,"remote":false}), false).is_ok());
+    assert!(idle(&json!({"idle":false,"remote":false}), false).is_err());
+    assert!(idle(
+        &json!({"idle":true,"remote":true,"pending":0,"reachable":true}),
+        false
+    )
+    .is_ok());
+    // 이어지는 봇 작업은 직접 누른 업데이트만 넘긴다. 알리지 않는 옛 서버와 끊기는 일은 기다린다.
+    let working = json!({"idle":false,"resumable":true,"remote":false});
+    assert!(idle(&working, true).is_ok());
+    assert!(idle(&working, false).is_err());
+    assert!(idle(&json!({"idle":false,"resumable":false}), true).is_err());
+    assert!(idle(&json!({"idle":false}), true).is_err());
     for status in [
         json!({"pending":1,"reachable":true}),
         json!({"pending":0,"reachable":false}),
@@ -229,6 +240,7 @@ fn update_requires_idle_and_empty_outbox() {
         let mut value = status;
         value["idle"] = true.into();
         value["remote"] = true.into();
-        assert!(idle(&value).is_err());
+        assert!(idle(&value, false).is_err());
+        assert!(idle(&value, true).is_err());
     }
 }

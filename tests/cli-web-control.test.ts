@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { cleanup, root, temporary } from "./helpers";
@@ -80,6 +81,23 @@ describe("web server control", () => {
     const fresh = plain(["web", "--reload", "--port", String(port)]);
     expect(fresh.code).toBe(0); expect(fresh.stderr).toContain("실행 중인 서버가 없어 새로 띄웠습니다");
     expect((await health())?.status).toBe(200);
+  }, 30000);
+
+  test("봇이 답하는 중이면 --reload는 미루고, 설치기의 업데이트는 그 서버를 바꾼다", async () => {
+    expect(plain(["web", "--headless", "--port", String(port)]).code).toBe(0);
+    const before = Number((await health())!.headers.get("Relay-Pid"));
+    const db = new Database(path.join(dir, "relay.db"), { readwrite: true });
+    db.query("INSERT INTO chat_threads(id,adapter_id,target_id,state,created_at,updated_at,last_message_at) VALUES('working','fixture','trial','working',1,1,1)").run();
+    db.close();
+    const busy = (await health())!;
+    expect([busy.headers.get("Relay-Activity"), busy.headers.get("Relay-Restart")]).toEqual(["busy", "safe"]);
+    expect(plain(["web", "--reload", "--port", String(port)]).code).toBe(6);
+    expect(Number((await health())!.headers.get("Relay-Pid"))).toBe(before);
+    process.env.RELAY_RELOAD_UPDATING = "1";
+    try { expect(plain(["web", "--reload", "--port", String(port)]).code).toBe(0); } finally { delete process.env.RELAY_RELOAD_UPDATING; }
+    const after = (await health())!;
+    expect(Number(after.headers.get("Relay-Pid"))).not.toBe(before);
+    expect(after.headers.get("Relay-Activity")).toBe("busy");
   }, 30000);
 
   test("open-url starts a background server for a relay://web link and rejects every other link", async () => {

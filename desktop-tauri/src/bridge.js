@@ -214,7 +214,7 @@
       value: () => invoke("app_window", { action: "update-cancel" }),
     });
     Object.defineProperty(window, "relayInstallUpdate", {
-      value: (release) => invoke("app_window", { action: "update", data: release }),
+      value: (release, manual) => invoke("app_window", { action: "update", data: manual === true ? { release, manual } : release }),
     });
     addEventListener("relay:caption-mounted", async () => {
       const root = document.documentElement;

@@ -215,7 +215,7 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
 
   test("한도에 걸리면 실패로 끝내지 않고 대기하다가 토큰 충전 시 자동으로 재시작한다", async () => {
     const store = new NativeBotStore(f.db);
-    const bot = store.create({ name: "테스터", description: "", engine: "claude", model: null, effort: null, level: "read", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true });
+    const bot = store.create({ name: "테스터", description: "", engine: "claude", model: "claude-opus-5-6", effort: null, level: "read", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true });
     const flag = path.join(f.dir, "phase.txt");
     writeFileSync(flag, "limit");
     const fakeCli = path.join(f.dir, "fake-claude.mjs");
@@ -259,7 +259,8 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
       accountMeta: () => ({ id: currentAccount, label: currentAccount === "system" ? "시스템 기본" : "전환 계정" }),
       probeUsage: async () => ({
         engine: "claude",
-        windows: [{ label: "5시간", ratio: tokensReplenished ? 0.1 : 1, resetsAt: Math.floor(Date.now() / 1000) + 3600 }],
+        // 다른 모델의 7일 한도가 차 있어도 이 봇의 차례는 기다리지 않는다.
+        windows: [{ label: "5시간", ratio: tokensReplenished ? 0.1 : 1, resetsAt: Math.floor(Date.now() / 1000) + 3600 }, { label: "7일", ratio: 1, resetsAt: Math.floor(Date.now() / 1000) + 86_400, group: "Fable" }],
         at: Date.now(),
       }),
     });

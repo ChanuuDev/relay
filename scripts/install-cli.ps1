@@ -72,6 +72,12 @@ function Save-Phase([string]$phase) {
     [IO.File]::WriteAllText("$journal.tmp", $json)
     Move-Item -LiteralPath "$journal.tmp" -Destination $journal -Force
 }
+# Agent runs live outside the server and the restarted server picks them up again, so 'busy' alone does not hold an update.
+# Servers that do not report Relay-Restart are held as before.
+function Test-Held($response) {
+    $activity = $response.Headers['Relay-Activity']
+    return [bool]($activity -and $activity -ne 'idle' -and $response.Headers['Relay-Restart'] -ne 'safe')
+}
 function Restart-Servers($expected) {
     foreach ($server in $servers) {
         if (!$expected) {
@@ -82,12 +88,14 @@ function Restart-Servers($expected) {
             } catch {
                 if ($_.Exception.Status -ne [Net.WebExceptionStatus]::ConnectFailure) { throw }
             }
-            if ($current -and $current.Headers['Relay-Activity'] -and $current.Headers['Relay-Activity'] -ne 'idle') {
+            if ($current -and (Test-Held $current)) {
                 throw 'Rollback deferred while the server has active work.'
             }
         }
         $line = 'web --reload --port ' + [int]$server.port + ' --data-dir ' + (Format-Argument $server.directory)
-        $process = Start-Process -FilePath $target -ArgumentList $line -WindowStyle Hidden -PassThru
+        $env:RELAY_RELOAD_UPDATING = '1'
+        try { $process = Start-Process -FilePath $target -ArgumentList $line -WindowStyle Hidden -PassThru }
+        finally { Remove-Item Env:RELAY_RELOAD_UPDATING -ErrorAction SilentlyContinue }
         $null = $process.Handle
         if (-not $process.WaitForExit(150000)) { $process.Kill(); throw 'Web server restart timed out.' }
         if ($process.ExitCode -ne 0) { throw 'Web server restart failed.' }
@@ -150,7 +158,7 @@ if ($Supervisor) {
             if ($old.CommandLine -match '--port[= ]+(\d+)') { $port = [int]$Matches[1] }
             $res = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/v1/health" -TimeoutSec 8 -MaximumRedirection 0
             if ([int]$res.Headers['Relay-Pid'] -ne $old.ProcessId) { throw 'Unexpected server PID.' }
-            if ($res.Headers['Relay-Activity'] -and $res.Headers['Relay-Activity'] -ne 'idle') {
+            if (Test-Held $res) {
                 exit 23
             }
             $body = [Text.Encoding]::UTF8.GetString($res.RawContentStream.ToArray()) | ConvertFrom-Json

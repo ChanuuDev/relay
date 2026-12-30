@@ -363,15 +363,21 @@ describe("한도", () => {
   test("구독 사용량: 다시 찬 구간은 쓰지 않은 것으로 보고, 한도가 모델마다 따로면 지금 모델의 것을 고른다", () => {
     const now = Date.parse("2026-12-11T12:00:00");
     const usage = { engine: "claude" as const, at: now, windows: [
-      { label: "5시간", ratio: 0.9, resetsAt: now / 1000 - 60 }, { label: "7일", ratio: 0.42, resetsAt: now / 1000 + 3_600 }, { label: "7일", ratio: 0.1, group: "Opus" },
+      { label: "5시간", ratio: 0.9, resetsAt: now / 1000 - 60 }, { label: "7일", ratio: 0.42, resetsAt: now / 1000 + 3_600 }, { label: "7일", ratio: 0.1, group: "Opus" }, { label: "7일", ratio: 0.14, group: "Fable" },
     ] };
     const rows = usageRows(usage, now);
     expect(rows).toEqual([
-      { label: "5시간", ratio: 0, group: null, resetsAt: null }, { label: "7일", ratio: 0.42, group: null, resetsAt: "오후 1:00" }, { label: "7일", ratio: 0.1, group: "Opus", resetsAt: null },
+      { label: "5시간", ratio: 0, group: null, resetsAt: null, left: null }, { label: "7일", ratio: 0.42, group: null, resetsAt: "오후 1:00", left: "1시간" },
+      { label: "7일", ratio: 0.1, group: "Opus", resetsAt: null, left: null }, { label: "7일", ratio: 0.14, group: "Fable", resetsAt: null, left: null },
     ]);
-    expect(mainRows(rows, "claude-opus-5-5")).toEqual(rows.slice(0, 2));
+    const left = (minutes: number) => usageRows({ engine: "antigravity", at: now, windows: [{ label: "7일", ratio: 0, resetsAt: now / 1000 + minutes * 60 }] }, now)[0]!.left;
+    expect([left(0.5), left(59), left(170), left(1_440), left(4 * 1_440 + 700)]).toEqual(["1분", "59분", "2시간 50분", "1일", "4일"]);
+    // 모델을 가리지 않는 한도에, 지금 모델에 따로 둔 것만 더한다.
+    expect(mainRows(rows, "claude-opus-5-5")).toEqual(rows.slice(0, 3));
+    expect(mainRows(rows, "claude-sonnet-5-6")).toEqual(rows.slice(0, 2));
+    expect(mainRows(rows, null)).toEqual(rows.slice(0, 2));
     expect(usageRows(undefined)).toEqual([]);
-    const split = [{ label: "5시간", ratio: 0.1, group: "Gemini", resetsAt: null }, { label: "5시간", ratio: 0.2, group: "Claude·GPT", resetsAt: null }];
+    const split = [{ label: "5시간", ratio: 0.1, group: "Gemini", resetsAt: null, left: null }, { label: "5시간", ratio: 0.2, group: "Claude/GPT", resetsAt: null, left: null }];
     expect(mainRows(split, "claude-fake")).toEqual([split[1]!]);
     expect(mainRows(split, null)).toEqual([split[0]!]);
     expect(mainRows([], null)).toEqual([]);

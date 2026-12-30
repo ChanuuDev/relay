@@ -4,7 +4,7 @@ import {
   parseBotScheduleInput, parseConnectorApp, parseConnectorAppDelete, parseConnectorConnect, parseConnectorDelete, parseConnectorGrants, parseConnectorRename, parseMaterialRulePatch, parseNativeBotInput, parseNativeBotSkill, parseNativeBotSkillNames, parseNativeBotSoul, parseNativeBotText, parseRateLimitResumeInput,
   type AgentAccountDeleteResponse, type AgentAccountLoginResponse, type AgentAccountSelectResponse, type AgentAccountSnapshotResponse, type AgentAccountsResponse,
   type AgentUsageResponse, type BotMemoryScopesResponse, type ConnectorConnectResponse, type ConnectorGrantsResponse, type ConnectorsResponse, type MaterialAccessResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse,
-  type NativeBot, type NativeBotAssignedResponse, type NativeBotEngine, type NativeBotHistoryResponse, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
+  type NativeBot, type NativeBotAssignedResponse, type NativeBotEngine, type NativeBotHistoryResponse, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse, type NativeBotRate,
   type NativeBotResponse, type NativeBotRevisionResponse, type NativeBotSkillResponse, type NativeBotSkillsResponse, type NativeBotSoulResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
 } from "@relay/core";
 import { peerBots, peerCreate, peerPcRequest, peerRequest, peersOf } from "../../chat/peer-bots";
@@ -254,11 +254,14 @@ export async function serveNativeBots(
         usage: await context.adapter.catalog.usage(target, {
           ...(account ? { accountId: account } : {}), ...(fresh === "1" ? { fresh: true } : {}),
           claudeRate(accountId) {
-            const run = context.store.latestWithRate();
-            if (!run?.rate || run.apiKeySource !== "none") return null;
-            try {
-              return readGuide(context.runner.dir(run))?.account === versionOf(accountId) ? run.rate : null;
-            } catch { return null; } // 실행 기록을 확인할 수 없으면 다른 계정의 값일 수 있다.
+            // 막 시작한 실행은 아직 한도를 모르고, 다른 계정의 실행이 더 최근일 수 있다. 같은 계정에서 가장 늦게 알려 준 값을 고른다.
+            const account = versionOf(accountId);
+            let newest: NativeBotRate | null = null;
+            for (const run of context.store.ratedRuns()) {
+              if (!run.rate || run.apiKeySource !== "none" || (newest && newest.at >= run.rate.at)) continue;
+              try { if (readGuide(context.runner.dir(run))?.account === account) newest = run.rate; } catch { /* 실행 기록을 확인할 수 없으면 다른 계정의 값일 수 있다. */ }
+            }
+            return newest;
           },
         }),
       } satisfies AgentUsageResponse,

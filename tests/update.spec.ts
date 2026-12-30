@@ -16,8 +16,9 @@ test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 
   await page.addInitScript(() => {
     window.relayCancelUpdate = async () => { window.dispatchEvent(new Event("test-cancel")); };
   });
-  await page.exposeFunction("relayInstallUpdate", (release: string) => {
-    calls.push(release);
+  const direct: unknown[] = [];
+  await page.exposeFunction("relayInstallUpdate", (release: string, manual: unknown) => {
+    calls.push(release); direct.push(manual);
     if (calls.length === 1) throw new Error("busy");
     return new Promise<void>(() => {});
   });
@@ -44,6 +45,37 @@ test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 
   await panel.locator("#update-cancel").click();
   await expect(panel.locator("#update-state")).toContainText("취소");
   expect(calls).toEqual(["r-2.12.0", "r-2.12.0"]);
+  expect(direct).toEqual([true, true]);
+});
+test("직접 누른 업데이트는 봇이 답하는 중에도 바로 시작하고, 자동 업데이트는 그 봇을 기다린다", async ({ page }) => {
+  const calls: unknown[] = [];
+  await page.exposeFunction("relayInstallUpdate", (release: string, manual: unknown) => {
+    calls.push([release, manual]);
+    // 첫 번째는 앱이 끊기는 일 때문에 미룬 것으로 답한다. 그 뒤로는 봇이 돌고 있어도 다시 시도한다.
+    if (calls.length === 1) throw new Error("busy");
+    return new Promise<void>(() => {});
+  });
+  const { id, chat, input } = await prepare(page);
+  await input.fill("오래 걸리는 일 #slow");
+  await input.press("Enter");
+  await expect(chat.locator(".chat-pending")).toContainText("Read", { timeout: 20_000 });
+  await page.locator('.dock-item[aria-label="설정"]').click();
+  const panel = settings(page), note = panel.locator("#update-auto-note");
+  await panel.locator('label[for="update-auto"]').click();
+  release("2.12.0");
+  await panel.locator("#update-check").click();
+  await expect(note).toContainText("봇이 작업을 마칠 때까지", { timeout: 12_000 });
+  expect(calls).toEqual([]);
+  await shot(panel, "manual-while-working");
+  await panel.locator("#update-install").click();
+  await expect.poll(() => calls.length).toBe(1);
+  await expect(panel.locator("#update-state")).toHaveText("업데이트 대기 중");
+  await expect.poll(() => calls.length, { timeout: 40_000 }).toBe(2);
+  await expect(panel.locator("#update-state")).toContainText("설치 파일");
+  expect(calls).toEqual([["r-2.12.0", true], ["r-2.12.0", true]]);
+  const health = await page.request.get(env.url + "/api/v1/health");
+  expect([health.headers()["relay-activity"], health.headers()["relay-restart"]]).toEqual(["busy", "safe"]);
+  await api("/api/v1/chats/" + id + "/stop", {});
 });
 test("Windows 자동 업데이트는 봇이 멈추고 전송이 끝난 뒤에만 실행하고 취소한 버전을 다시 받지 않는다", async ({ page }) => {
   const calls: string[] = [];

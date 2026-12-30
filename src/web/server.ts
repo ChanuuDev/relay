@@ -40,7 +40,7 @@ import { copyToClipboard, deleteItems, fileResponse, listDirectory, searchDirect
 import { api, parseAction } from "./api";
 import { assets, buildId, mermaidFrameHtml, pageFor } from "./assets";
 import { FULL_SCREEN_PATH, isFullScreen } from "./full-screen";
-import { identityHeaders, portFailure } from "./control";
+import { identityHeaders, portFailure, RESTART_HEADER } from "./control";
 import { checkRequest, checkWrite, diagramHeaders, MAX_IMPORT_BYTES, playerHeaders, securityHeaders } from "./security";
 import { playerHtml, playerTarget } from "./youtube-player";
 import { parseUpdateAction, runUpdateAction } from "../update/api";
@@ -112,10 +112,12 @@ export interface Features {
   /** 이 PC의 Git 저장소(/api/v1/git/*). 원격 모드에서도 이 PC의 저장소는 이 PC가 답한다. */
   git?: GitService;
   hasActiveWork?: () => boolean;
+  /** 지금 다시 뜨면 끊기는 일이 있는가(Git 실행, 봇에게 보내는 중인 말). 도는 봇은 서버와 떨어져 돌고 다시 뜬 서버가 이어 읽으므로 넣지 않는다. */
+  cutsWork?: () => boolean;
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. 자료를 PostgreSQL에 두면 service가 없고, 그 경로는 모두 원격 처리기가 데이터 서비스로 넘긴다. */
-export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, update, git, hasActiveWork }: Features = {}) {
+export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, update, git, hasActiveWork, cutsWork }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = identityHeaders();
   const data = environment().mark && readDataMark(config.dataDirectory);
@@ -549,9 +551,10 @@ export function handler(service: SessionService | null, config: Config, { notes,
     if (!hasActiveWork || request.method !== "GET" || !request.url.endsWith("/api/v1/health")) return response;
     return Promise.resolve(response).then(result => {
       if (result.ok) {
-        let activity = "unknown";
-        try { activity = hasActiveWork() ? "busy" : "idle"; } catch { /* 상태를 모르면 교체를 보류한다. */ }
+        let activity = "unknown", restart = "hold";
+        try { activity = hasActiveWork() ? "busy" : "idle"; if (cutsWork && !cutsWork()) restart = "safe"; } catch { /* 상태를 모르면 교체를 보류한다. */ }
         result.headers.set("Relay-Activity", activity);
+        result.headers.set(RESTART_HEADER, restart);
       }
       return result;
     });
@@ -631,7 +634,8 @@ export function startServer(config: Config) {
   try {
     const serve = handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi,
         notify: localNotify ?? (hosted ? new HostedNotify(hosted.link) : undefined), update, git,
-        hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 || git.runs.busy });
+        hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 || git.runs.busy,
+        cutsWork: () => !!legacyChat?.sendingNow || !!executor?.sendingNow || git.runs.busy });
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
       // 큰 저장소의 변경 목록은 기본 제한(10초)보다 오래 걸릴 수 있다.
       fetch: (request, server) => { if (GIT_API.test(new URL(request.url).pathname)) server.timeout(request, 120); return serve(request); },

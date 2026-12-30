@@ -396,21 +396,30 @@ const clock = (seconds: number, now: number): string => {
   return new Date(now).toDateString() === at.toDateString() ? time : `${at.getMonth() + 1}월 ${at.getDate()}일 ${time}`;
 };
 
-export type UsageRow = { label: string; ratio: number; group: string | null; resetsAt: string | null };
+/** 다시 찰 때까지 남은 시간: 「2시간 50분」「4일」. */
+const untilText = (seconds: number, now: number): string => {
+  const minutes = Math.max(1, Math.floor((seconds * 1_000 - now) / 60_000));
+  if (minutes >= 1_440) return `${Math.floor(minutes / 1_440)}일`;
+  return minutes < 60 ? `${minutes}분` : `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${minutes % 60}분` : ""}`;
+};
+
+/** group은 한도를 따로 둔 모델(Fable)이나 모델 묶음(Gemini), resetsAt은 다시 차는 시각, left는 그때까지 남은 시간이다. */
+export type UsageRow = { label: string; ratio: number; group: string | null; resetsAt: string | null; left: string | null };
 /** 구독 사용량을 보일 모양으로 옮긴다. 그 사이에 다시 찬 구간은 아직 쓰지 않은 것으로 본다. */
 export function usageRows(usage: AgentUsage | undefined, now = Date.now()): UsageRow[] {
   return (usage?.windows ?? []).map(({ label, ratio, group, resetsAt }) => {
     const open = resetsAt !== undefined && resetsAt * 1_000 > now;
-    return { label, ratio: resetsAt !== undefined && !open ? 0 : ratio, group: group ?? null, resetsAt: open ? clock(resetsAt, now) : null };
+    return { label, ratio: resetsAt !== undefined && !open ? 0 : ratio, group: group ?? null, resetsAt: open ? clock(resetsAt, now) : null, left: open ? untilText(resetsAt, now) : null };
   });
 }
 
-/** 그 가운데 입력창 위에 바로 보일 것. 한도가 모델마다 따로뿐이면 지금 모델의 것을(모르면 첫 묶음을), 아니면 모델을 가리지 않는 것을 고른다. */
+/** 그 가운데 입력창 아래에 바로 보일 것. 한도가 모델마다 따로뿐이면 지금 모델의 것을(모르면 첫 묶음을), 아니면 모델을 가리지 않는 것과 지금 모델에 따로 둔 것을 고른다. */
 export function mainRows(rows: readonly UsageRow[], model: string | null): UsageRow[] {
   const groups = [...new Set(rows.map((row) => row.group))];
   const family = /gemini|claude|gpt/i.exec(model ?? "")?.[0].toLowerCase();
   const group = groups.includes(null) ? null : groups.find((item) => family && item?.toLowerCase().includes(family)) ?? groups[0];
-  return rows.filter((row) => row.group === group);
+  const own = (row: UsageRow) => group === null && row.group !== null && Boolean(model?.toLowerCase().includes(row.group.toLowerCase()));
+  return rows.filter((row) => row.group === group || own(row));
 }
 
 /** 마지막 실행이 알려 준 한도를 지금 보일 모양으로 옮긴다. 그 사이에 다시 시작한 구간과 풀린 한도는 뺀다. */

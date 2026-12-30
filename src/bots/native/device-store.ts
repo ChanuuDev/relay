@@ -271,6 +271,7 @@ export class DeviceBotStore implements BotStorage {
   latestForThread(threadId: string): BotRun | null { return this.runsForThread(threadId).at(-1) ?? null; }
   runsForThread(threadId: string): BotRun[] { return this.sorted().filter((run) => run.threadId === threadId); }
   latestWithRate(): BotRun | null { return this.sorted().filter((run) => run.rate || run.apiKeySource).at(-1) ?? null; }
+  ratedRuns(): BotRun[] { return this.sorted().filter((run) => run.rate).slice(-20).reverse(); }
 
   contextWindow(model: string): number | null {
     for (const run of this.sorted().reverse()) if (run.model === model && run.activity?.context?.window) return run.activity.context.window;

@@ -4948,6 +4948,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-usage-item[data-tone="high"] b, .chat-meter-row[data-tone="high"] b { color: var(--destructive); }
 .chat-meter { z-index: 90; display: flex; flex-direction: column; gap: 14px; width: min(290px, calc(100vw - 24px)); padding: 15px 16px 13px; border-radius: 16px; color: var(--foreground); font-size: var(--fs-12);
   outline: none; transform-origin: var(--radix-popover-content-transform-origin); animation: chat-attach-in .16s cubic-bezier(.2, .8, .2, 1); }
+.chat-meter-usage { width: min(320px, calc(100vw - 24px)); }
 .chat-meter-context { width: min(250px, calc(100vw - 24px)); padding-bottom: 15px; }
 .chat-compact { margin-top: 6px; font-size: var(--fs-12); }
 @media (prefers-reduced-motion: no-preference) {
@@ -4959,13 +4960,11 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-meter-head img { border-radius: 28%; }
 .chat-meter-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; }
 .chat-meter-head > span { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-10); font-weight: 600; color: var(--glass-text-muted); }
-.chat-meter-group { display: flex; flex-direction: column; gap: 13px; }
-.chat-meter-group > h4 { margin: 0 0 -5px; font-size: var(--fs-11); font-weight: 600; color: var(--glass-text-muted); }
-.chat-meter-group + .chat-meter-group { padding-top: 13px; border-top: 1px solid var(--border); }
 .chat-meter-row { display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
 .chat-meter-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-weight: 500; }
 .chat-meter-line > strong { font-weight: 600; }
 .chat-meter-line > b { font-weight: 650; }
+.chat-meter-line small { font-size: var(--fs-11); font-weight: 400; color: var(--glass-text-muted); }
 .chat-meter-bar { display: block; height: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
 .chat-meter-bar i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .4s ease-out; }
 .chat-meter-row > small { font-size: var(--fs-11); line-height: 1.5; color: var(--glass-text-muted); }

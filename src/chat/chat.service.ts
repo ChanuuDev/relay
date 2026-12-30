@@ -63,6 +63,9 @@ export class ChatService {
     return this.sending.size > 0 || this.stopping.size > 0 || this.jobs.size > 0 || this.store.hasWorkingThread();
   }
 
+  /** 봇에게 말을 건네거나 멈추는 중이다. 지금 서버가 꺼지면 닿았는지 알 수 없다. 이미 도는 답은 넣지 않는다. */
+  get sendingNow(): boolean { return this.sending.size > 0 || this.stopping.size > 0; }
+
   async list(sync = false): Promise<ChatListResponse> {
     if (sync) await Promise.all(this.store.threads().filter((thread) => thread.state === "working").map((thread) => this.sync(thread.id)));
     return { schemaVersion: 1, revision: this.store.revision(), items: this.store.threads(), memoPrompt: true };

@@ -741,8 +741,10 @@ test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구
   await usage.click();
   const card = page.getByRole("dialog", { name: "Claude Code 구독 사용량" });
   await expect(card).toContainText("Max");
-  await expect(card.getByRole("meter", { name: "7일 한도" })).toHaveAttribute("aria-valuenow", "92");
-  await expect(card).toContainText("에 다시 시작");
+  await expect(card.getByRole("meter", { name: "7일 한도", exact: true })).toHaveAttribute("aria-valuenow", "92");
+  // 모델에 따로 둔 한도는 그 이름을 앞에 적고, 한도마다 남은 시간을 같은 줄에 보인다.
+  await expect(card.locator(".chat-meter-line")).toHaveText([/^5시간 · 1시간 59분 후 초기화41%$/, /^7일 · 2일 후 초기화92%$/, /^Fable · 7일 · 2일 후 초기화14%$/]);
+  await expect(card.getByRole("meter", { name: "Fable · 7일 한도" })).toHaveAttribute("aria-valuenow", "14");
   await settled(card);
   await shot(page, "usage");
   await page.keyboard.press("Escape");
@@ -876,6 +878,19 @@ test("Relay 봇: 스페이스 없는 채팅에서 구독 조회가 비어도 실
   await shot(popup.locator(".chat-composer"), "usage-unclassified-compact");
   await popup.getByRole("button", { name: "답 멈추기" }).click({ timeout: 10_000 });
   await expect(popup.locator('.chat-error[data-tone="stopped"]')).toBeVisible({ timeout: 20_000 });
+});
+
+test("Relay 봇: Antigravity 사용량은 모델 묶음마다 구간과 남은 시간을 한 줄로 보인다", async ({ page }) => {
+  await ready(page);
+  const { chat } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Antigravity/ }).click());
+  await chat.getByRole("button", { name: "Antigravity 구독 사용량: 5시간 1%, 7일 32%" }).click({ timeout: 20_000 });
+  const card = page.getByRole("dialog", { name: "Antigravity 구독 사용량" });
+  const left = " · (59분|1시간) 후 초기화";
+  await expect(card.locator(".chat-meter-line")).toHaveText([`Gemini · 5시간${left}1%`, `Gemini · 7일${left}32%`, `Claude/GPT · 5시간${left}0%`, `Claude/GPT · 7일${left}0%`].map((line) => new RegExp(`^${line}$`)));
+  // 한 줄에 다 들어가고 잘리거나 넘치지 않는다.
+  for (const line of await card.locator(".chat-meter-line").all()) expect((await line.boundingBox())!.height).toBeLessThan(24);
+  await settled(card);
+  await shot(page, "usage-antigravity");
 });
 
 test("Relay 봇: 구독 사용량을 알 수 없는 에이전트에서는 사용량을 보이지 않는다", async ({ page }) => {

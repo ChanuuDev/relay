@@ -703,7 +703,10 @@ export class BotRunner {
       if (!current || current.state !== "queued" || !current.activity?.rateLimit) { this.rateWaits.delete(run.id); return; }
       const windows = usage?.windows ?? [];
       if (windows.length > 0) {
-        const maxed = windows.filter((item) => item.ratio >= 0.99 && (!item.resetsAt || item.resetsAt * 1_000 > at));
+        // Claude가 모델마다 따로 둔 한도는 이 차례의 모델 것만 본다. 다른 모델의 한도가 찼다고 기다리지 않는다.
+        const model = (current.model ?? this.settings(current)?.model ?? "").toLowerCase();
+        const mine = (group: string | undefined) => rl.engine !== "claude" || !group || !model || model.includes(group.toLowerCase());
+        const maxed = windows.filter((item) => item.ratio >= 0.99 && (!item.resetsAt || item.resetsAt * 1_000 > at) && mine(item.group));
         if (maxed.length === 0) {
           this.manualResumes.add(run.id);
           this.rateWaits.delete(run.id);

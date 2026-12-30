@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { openApp } from "../../lib/app-intent";
 import { useChatUsage } from "../../lib/chat-usage";
 import { agentProvider, useChat } from "../../lib/chat";
-import { EFFORT_LABELS, effortsOf, errorText, mainRows, modelsKey, percent, usageRows, useNativeBots, type EngineAccountsView, type NativeBotEffort, type NativeBotEngine, type NativeBotView } from "../../lib/native-bots";
+import { EFFORT_LABELS, effortsOf, errorText, mainRows, modelsKey, percent, usageRows, useNativeBots, type EngineAccountsView, type NativeBotEffort, type NativeBotEngine, type NativeBotView, type UsageRow } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { browserMode } from "../../lib/browser-mode";
 import type { ChatFormatKind } from "./chat-editor";
@@ -220,7 +220,8 @@ export function UsageMeter({ bot, agent, model, working }: { bot?: NativeBotView
 
   const name = NATIVE_BOT_ENGINE_LABELS[engine];
   const plan = planText(usage?.plan ?? activeAccount?.plan);
-  const sections = [...new Set(rows.map((row) => row.group))];
+  // 모두 같은 묶음이면 구간만, 모델에 따로 둔 한도가 섞이면 그 모델의 이름으로 적는다.
+  const shortName = (row: UsageRow) => (row.group && main.some((item) => item.group === null) ? row.group : row.label);
   const accountBadge = activeAccount && activeAccount.id !== SYSTEM_ACCOUNT_ID ? activeAccount.label : null;
   const title = main.length || missing ? `${name} 구독 사용량` : `${name} 계정`;
 
@@ -230,25 +231,24 @@ export function UsageMeter({ bot, agent, model, working }: { bot?: NativeBotView
     if (supportsUsage) refresh();
   }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-usage" aria-label={main.length ? `${title}: ${main.map((row) => `${row.label} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : missing ? `${title} 확인` : `${title}: ${activeAccount?.label ?? "시스템 기본"}`} data-tooltip={peer ? `${peer.name} · ${title}` : missing ? `${title} 확인` : main.length ? `${title} 및 계정 전환` : `${title} 전환`}>
+      <button type="button" className="chat-usage" aria-label={main.length ? `${title}: ${main.map((row) => `${shortName(row)} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : missing ? `${title} 확인` : `${title}: ${activeAccount?.label ?? "시스템 기본"}`} data-tooltip={peer ? `${peer.name} · ${title}` : missing ? `${title} 확인` : main.length ? `${title} 및 계정 전환` : `${title} 전환`}>
         {(accountBadge || (!main.length && !missing)) && <span className="chat-usage-account"><User aria-hidden="true" /><span>{activeAccount?.label ?? "시스템 기본"}</span></span>}
         {missing && <span className="chat-usage-item">사용량 확인</span>}
-        {main.map((row) => <span key={row.label} className="chat-usage-item" data-tone={toneOf(row.ratio)}>
-          <span>{row.label}</span><span className="chat-usage-bar" aria-hidden="true"><i style={{ width: `${Math.round(row.ratio * 100)}%` }} /></span><b>{percent(row.ratio)}</b>
+        {main.map((row) => <span key={shortName(row)} className="chat-usage-item" data-tone={toneOf(row.ratio)}>
+          <span>{shortName(row)}</span><span className="chat-usage-bar" aria-hidden="true"><i style={{ width: `${Math.round(row.ratio * 100)}%` }} /></span><b>{percent(row.ratio)}</b>
         </span>)}
       </button>
     </Popover.Trigger>
-    <MeterCard label={title}>
+    <MeterCard label={title} className="chat-meter-usage">
       <div className="chat-meter-head"><img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={20} height={20} draggable={false} /><strong>{title}</strong>{plan && <span>{plan}</span>}</div>
       {missing && <p className="chat-meter-foot"><Gauge aria-hidden="true" />{usage?.reason ?? "아직 사용량을 확인하지 못했습니다."}</p>}
-      {sections.map((group) => <div key={group ?? ""} className="chat-meter-group">
-        {group && <h4>{group}</h4>}
-        {rows.filter((row) => row.group === group).map((row) => <div key={row.label} className="chat-meter-row" data-tone={toneOf(row.ratio)}>
-          <span className="chat-meter-line"><span>{row.label}</span><b>{percent(row.ratio)}</b></span>
-          <Bar ratio={row.ratio} label={`${group ? `${group} ` : ""}${row.label} 한도`} />
-          {row.resetsAt && <small>{row.resetsAt}에 다시 시작</small>}
-        </div>)}
-      </div>)}
+      {rows.map((row) => {
+        const label = [row.group, row.label].filter(Boolean).join(" · ");
+        return <div key={label} className="chat-meter-row" data-tone={toneOf(row.ratio)}>
+          <span className="chat-meter-line"><span data-tooltip={row.resetsAt ? `${row.resetsAt}에 다시 시작` : undefined}>{label}{row.left && <small> · {row.left} 후 초기화</small>}</span><b>{percent(row.ratio)}</b></span>
+          <Bar ratio={row.ratio} label={`${label} 한도`} />
+        </div>;
+      })}
       {!peer && <AccountQuickSwitch engine={engine} view={accountsView} />}
       {main.length > 0 && <p className="chat-meter-foot"><Gauge aria-hidden="true" />{usage?.reason ? "지금은 읽지 못해 앞서 읽은 값입니다." : peer ? `${peer.name}의 ${usage?.accountLabel ?? "활성"} 계정 기준입니다.` : `${browserMode ? "봇이 있는" : "이"} PC의 ${activeAccount?.label ?? "시스템 기본"} 계정 기준입니다.`}</p>}
     </MeterCard>

@@ -275,6 +275,11 @@ export class NativeBotStore {
     });
   }
 
+  /** 한도를 알려 준 최근 실행들. 늦게 시작한 것부터다. */
+  ratedRuns(): BotRun[] {
+    return this.guard(() => (this.db.query("SELECT * FROM bot_runs WHERE rate_json IS NOT NULL ORDER BY queued_at DESC, rowid DESC LIMIT 20").all() as RunRow[]).map(toRun));
+  }
+
   /** 그 모델이 앞서 알려 준 컨텍스트 윈도우의 크기. 모르면 null이다. */
   contextWindow(model: string): number | null {
     return this.guard(() => {

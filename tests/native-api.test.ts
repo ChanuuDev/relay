@@ -235,6 +235,15 @@ describe("내장 봇 API", () => {
     };
     expect(await ask("first")).toEqual([{ label: "7일", ratio: 0.32 }]);
     expect(await ask("second")).toEqual([]);
+    // 막 시작해 한도를 아직 모르는 실행과 다른 계정의 실행이 더 최근이어도 같은 계정의 값을 찾는다.
+    const fresh = native.store.createRun({ botId: bot.id, sessionId: "usage-fresh", resume: false, limitMs: 60_000 });
+    native.store.updateRun(fresh.id, { apiKeySource: "none" });
+    const other = native.store.createRun({ botId: bot.id, sessionId: "usage-other", resume: false, limitMs: 60_000 });
+    mkdirSync(native.runner.dir(other), { recursive: true });
+    writeFileSync(path.join(native.runner.dir(other), "guide.json"), JSON.stringify({ account: versionOf("second") }));
+    native.store.updateRun(other.id, { apiKeySource: "none", rate: { at, sevenDay: { utilization: 0.9 } } });
+    expect(await ask("first")).toEqual([{ label: "7일", ratio: 0.32 }]);
+    expect(await ask("second")).toEqual([{ label: "7일", ratio: 0.9 }]);
     native.store.updateRun(run.id, { rate: { ...rate, at: at - 31 * 60_000 } });
     expect(await ask("first")).toEqual([]);
   });

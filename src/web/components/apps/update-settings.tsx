@@ -27,7 +27,7 @@ function current(view: UpdateView | null, health: HealthData | undefined) {
 }
 /** 무엇이 다시 시작되나 */
 const scope = (view: UpdateView) => (view.scope === "web" ? "이 브라우저의 Relay 화면만 새로 엽니다. PC와 다른 기기는 그대로입니다."
-  : view.installed.app ? "Relay 앱과 이 PC의 서버가 잠깐 다시 시작됩니다." : "이 PC의 Relay 서버가 잠깐 다시 시작됩니다.");
+  : view.installed.app ? "Relay 앱과 이 PC의 서버가 잠깐 다시 시작되고, 봇이 하던 작업은 끊기지 않고 이어집니다." : "이 PC의 Relay 서버가 잠깐 다시 시작됩니다.");
 
 /** 「업데이트」 단추와 진행. 하던 일이 있으면 까닭을 보이고 단추만 잠근다. 일이 끝나도 스스로 설치하지 않는다. */
 function Install({ offer }: { offer: Offer }) {

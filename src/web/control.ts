@@ -9,6 +9,10 @@ export const PID_HEADER = "Relay-Pid";
 /** 그 서버의 환경(production | staging:<이름표> | build)과 시작한 시각. 종료하거나 이어받기 전에 대조한다. 없으면 이 값을 모르던 운영 서버다. */
 export const ENVIRONMENT_HEADER = "Relay-Environment";
 export const STARTED_HEADER = "Relay-Started";
+/** 지금 다시 떠도 끊기는 일이 없으면 `safe`, 아니면 `hold`. 도는 봇은 다시 뜬 서버가 이어 읽으므로 `Relay-Activity: busy`여도 `safe`일 수 있다. */
+export const RESTART_HEADER = "Relay-Restart";
+/** 서버를 멈춰도 되는 때. idle: 도는 일이 없다 · safe: 다시 떠도 이어지는 일만 돈다(직접 누른 업데이트) */
+export type StopWhen = "idle" | "safe";
 /** 이 프로세스가 서버로서 알리는 정체 */
 export const identityHeaders = () => ({ [PID_HEADER]: String(process.pid), [ENVIRONMENT_HEADER]: environmentLabel(), [STARTED_HEADER]: String(startedAt) });
 
@@ -19,7 +23,7 @@ export type Probe =
   | { kind: "relay"; pid: number; environment: string; startedAt: number | null };
 
 /** 그 주소에서 무엇이 듣고 있는지 본다. 세션 데이터는 읽지 않는다. */
-export async function probe(url: string, timeoutMs = 1500, requireIdle = false): Promise<Probe> {
+export async function probe(url: string, timeoutMs = 1500, when?: StopWhen): Promise<Probe> {
   let response: Response;
   try { response = await fetch(`${url}/api/v1/health`, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" }); }
   catch (error) {
@@ -28,7 +32,7 @@ export async function probe(url: string, timeoutMs = 1500, requireIdle = false):
   }
   const pid = Number(response.headers.get(PID_HEADER));
   const activity = response.headers.get("Relay-Activity");
-  if (requireIdle && activity !== null && activity !== "idle") {
+  if (when && activity !== null && activity !== "idle" && !(when === "safe" && response.headers.get(RESTART_HEADER) === "safe")) {
     throw new RelayError("SERVER_STOP_FAILED", "봇 작업이 끝났는지 확인한 뒤 다시 시도하세요.", 6, 503);
   }
   if (Number.isSafeInteger(pid) && pid > 0) {
@@ -178,9 +182,9 @@ function legacyPid(port: number): number | null {
 }
 
 /** 듣고 있는 Relay 서버를 끝낸다. Relay가 아니면 손대지 않고, 아무것도 없으면 null을 돌려준다. */
-export async function stopServer(url: string, port: number, timeoutMs = 5000, requireIdle = false): Promise<{ pid: number } | null> {
+export async function stopServer(url: string, port: number, timeoutMs = 5000, when?: StopWhen): Promise<{ pid: number } | null> {
   const expected = process.env.RELAY_CLOSE_EXPECTED_PID;
-  const found = await probe(url, 1500, requireIdle || expected !== undefined);
+  const found = await probe(url, 1500, expected !== undefined ? "idle" : when);
   if (found.kind === "none") return null;
   if (found.kind === "foreign") throw new RelayError("SERVER_FOREIGN", "이 포트의 서버는 Relay가 아니므로 종료하지 않습니다.", 6, 500);
   checkSameEnvironment(found, port);

@@ -30,6 +30,9 @@ pub enum Failure {
 struct Health {
     #[serde(skip)]
     idle: bool,
+    // 봇이 돌고 있어도 다시 뜬 서버가 이어 읽을 수 있다. 끊기는 일이 있거나 알리지 않는 서버면 false다.
+    #[serde(skip)]
+    resumable: bool,
     schema_version: u32,
     status: String,
     app_version: String,
@@ -468,6 +471,10 @@ impl Runtime {
             .headers()
             .get("Relay-Activity")
             .is_some_and(|v| v == "idle");
+        let resumable = response
+            .headers()
+            .get("Relay-Restart")
+            .is_some_and(|v| v == "safe");
         let bytes = response
             .body_mut()
             .with_config()
@@ -476,6 +483,7 @@ impl Runtime {
             .map_err(|_| Failure::Foreign)?;
         let mut health: Health = serde_json::from_slice(&bytes).map_err(|_| Failure::Foreign)?;
         health.idle = idle;
+        health.resumable = resumable;
         if health.schema_version != 1 || health.status != "ok" {
             return Err(Failure::Foreign);
         }
@@ -553,7 +561,7 @@ impl Runtime {
         )?;
         let details = health.remote.unwrap_or_default();
         Ok(serde_json::json!({
-            "port":self.port,"version":current.version,"owned":current.owned.is_some(),"idle":health.idle,
+            "port":self.port,"version":current.version,"owned":current.owned.is_some(),"idle":health.idle,"resumable":health.resumable,
             "remote":remote.is_some(),"reachable":details["reachable"].as_bool(),
             "chatStorage":health.storage.as_ref().and_then(|s| s["chat"].as_str()),
             "pending":details["outbox"]["pending"].as_u64(),"failed":details["outbox"]["failed"].as_u64()

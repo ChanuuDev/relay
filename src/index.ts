@@ -625,7 +625,10 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
       checkSameEnvironment(await probe(url), config.webPort);
       const running = c.optsWithGlobals().dataDir === undefined ? await runningDataDirectory(url) : null;
       const target = running && running !== config.dataDirectory ? loadConfig(running, String(config.webPort)) : config;
-      const stopped = await stopServer(url, config.webPort, 5000, true);
+      // 설치기가 업데이트하며 부르면 봇이 돌고 있어도 바꾼다. 새 서버와 그 봇이 이 값을 물려받지 않게 지운다.
+      const updating = process.env.RELAY_RELOAD_UPDATING === "1";
+      delete process.env.RELAY_RELOAD_UPDATING;
+      const stopped = await stopServer(url, config.webPort, 5000, updating ? "safe" : "idle");
       await prepare(target);
       const started = await startDetached(url, ["web", "--port", String(config.webPort), "--data-dir", target.dataDirectory]);
       process.stderr.write(stopped ? `Relay 웹 서버를 다시 시작했습니다: ${url} (PID ${stopped.pid} → ${started.pid})\n` :

@@ -5,7 +5,7 @@ import { updateReason } from "./hold";
 import { popoutApp } from "./popout";
 
 declare global {
-  interface Window { relayCancelUpdate?: () => Promise<void>; relayInstallUpdate?: (release: string) => Promise<void> }
+  interface Window { relayCancelUpdate?: () => Promise<void>; relayInstallUpdate?: (release: string, manual?: boolean) => Promise<void> }
 }
 
 const installErrors: Record<string, string> = {
@@ -15,6 +15,14 @@ const installErrors: Record<string, string> = {
   server: "이 PC의 Relay 서버 상태를 확인할 수 없습니다.",
   download: "설치 파일을 받거나 검증하지 못했습니다. 연결과 공개 버전을 다시 확인하세요.",
   helper: "Windows 설치 도우미를 시작하지 못했습니다.",
+};
+
+/** 직접 누른 업데이트가 기다리는 까닭. 도는 봇은 다시 켜진 뒤 이어지므로 기다리지 않고, 끊기거나 잃는 일만 기다린다. */
+const manualWaits: Record<string, string> = {
+  busy: "Git 작업이나 보내는 중인 메시지가 끝나면 업데이트합니다.",
+  unsaved: "다른 창에 저장하지 않은 내용이 있습니다. 저장하면 업데이트합니다.",
+  pending: "연결이 복구되고 전송이 끝나면 업데이트합니다.",
+  server: "이 PC의 Relay 서버가 응답하면 업데이트합니다.",
 };
 
 // 이 PC의 Windows 앱에서만 사용한다. 별도 설정 창을 닫아도 메인 창이 계속 확인한다.
@@ -105,39 +113,44 @@ function pause(release: string | null) {
   setState({ paused: release });
 }
 
-export async function installDevice(release: string, auto: boolean, check: () => Promise<void>) {
+/** auto: 화면이 스스로 다시 시도한다 · manual: 사용자가 이 릴리스를 직접 눌렀다(기다리다 다시 시도하는 것도 같다). */
+export async function installDevice(release: string, auto: boolean, check: () => Promise<void>, manual = !auto) {
   if (getState().installing || !window.relayInstallUpdate) return;
   reset();
   const held = updateReason();
-  if (held) return report({ queued: release, waiting: held, failure: null });
+  if (held) return report({ queued: manual ? release : null, waiting: held, failure: null });
   owner = true;
   report({ installing: true, queued: null, percent: 0, cancelling: false, failure: null, waiting: null });
   // Setup 실행 뒤 이전 버전으로 다시 켜지는 경우에도 같은 설치를 반복하지 않는다.
   if (auto) pause(release);
   try {
-    await window.relayInstallUpdate(release);
+    await window.relayInstallUpdate(release, manual);
   } catch (error) {
     owner = false;
     const code = error instanceof Error ? error.message : String(error);
     // 수동으로 누른 경우도 선택한 릴리스 하나만 기다린다. 이후 버전의 자동 설치 설정은 바꾸지 않는다.
+    // 자동으로 시도한 것은 줄에 넣지 않는다. 줄에 있으면 직접 누른 것으로 보고 봇 작업을 기다리지 않는다.
     const retry = ["busy", "pending", "unsaved", "server"].includes(code);
     if (retry && auto) pause(null);
     if (!retry && (code === "cancelled" || getState().automatic)) pause(release);
-    report({ installing: false, cancelling: false, queued: retry ? release : null,
-      waiting: retry ? "진행 중인 작업이 끝나면 업데이트를 다시 시도합니다." : null,
+    report({ installing: false, cancelling: false, queued: retry && manual ? release : null,
+      waiting: !retry ? null : manual ? manualWaits[code]! : "진행 중인 작업이 끝나면 업데이트를 다시 시도합니다.",
       failure: retry || code === "cancelled" ? null
       : { release, message: installErrors[code] ?? "업데이트를 시작하지 못했습니다." } });
     if (code === "download") await check();
   }
 }
 
-async function blocked() {
+async function blocked(manual: boolean) {
   const response = await fetch("/api/v1/health", { cache: "no-store", signal: AbortSignal.timeout(4000) });
   if (!response.ok) return installErrors.server;
   type Link = { reachable: boolean; outbox?: { pending: number } };
   const health = await response.json() as { status: string; stage?: unknown; mode?: string; remote?: Link; dataService?: Link };
   if (health.status !== "ok" || health.stage) return installErrors.server;
-  if (response.headers.get("Relay-Activity") !== "idle") return "봇이 작업을 마칠 때까지 자동 업데이트를 기다립니다.";
+  if (response.headers.get("Relay-Activity") !== "idle") {
+    if (!manual) return "봇이 작업을 마칠 때까지 자동 업데이트를 기다립니다. 설정에서 ‘업데이트’를 누르면 바로 설치합니다.";
+    if (response.headers.get("Relay-Restart") !== "safe") return manualWaits.busy!;
+  }
   const link = health.remote ?? health.dataService;
   if ((link || health.mode === "remote") && (link?.reachable !== true || link.outbox?.pending !== 0))
     return "연결이 복구되고 전송이 끝나면 자동으로 업데이트합니다.";
@@ -159,7 +172,7 @@ export async function autoUpdate(windowsReady: boolean, current: () => UpdateVie
   if (getState().queued && view && !view.checking && !view.problem && view.offer?.release !== getState().queued) {
     report({ queued: null, waiting: null });
   }
-  const release = eligible(view);
+  const release = eligible(view), manual = release !== null && getState().queued === release;
   if (!release) {
     reset();
     if (getState().waiting && !getState().queued) report({ waiting: null });
@@ -167,7 +180,7 @@ export async function autoUpdate(windowsReady: boolean, current: () => UpdateVie
   }
   checking = true;
   try {
-    const reason = windowsReady ? await blocked().catch(() => installErrors.server)
+    const reason = windowsReady ? await blocked(manual).catch(() => installErrors.server)
       : "열린 창의 작업과 저장 상태를 확인한 뒤 자동으로 업데이트합니다.";
     if (eligible(current()) !== release) return reset();
     if (reason) {
@@ -179,7 +192,7 @@ export async function autoUpdate(windowsReady: boolean, current: () => UpdateVie
       ready = { release, since: performance.now() };
       report({ waiting: "15초 동안 작업이 없으면 업데이트하고 Relay를 다시 시작합니다." });
     } else if (performance.now() - ready.since >= GRACE_MS) {
-      void installDevice(release, true, check);
+      void installDevice(release, true, check, manual);
     }
   } finally { checking = false; }
 }

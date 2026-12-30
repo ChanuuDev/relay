@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -170,6 +171,11 @@ for (const [bits, folder] of [[64, "System32"], [32, "SysWOW64"]] as const) test
   expect(started.exitCode).toBe(0);
   const before = await pidOf();
   expect(before).toBeGreaterThan(0);
+  // 봇이 답하는 중이어도 다시 뜬 서버가 이어 읽으므로 업데이트를 미루지 않는다.
+  const db = new Database(path.join(data, "relay.db"), { readwrite: true });
+  db.query("INSERT INTO chat_threads(id,adapter_id,target_id,state,created_at,updated_at,last_message_at) VALUES('working','fixture','trial','working',1,1,1)").run();
+  db.close();
+  expect((await fetch(url)).headers.get("Relay-Activity")).toBe("busy");
   try {
     const shell = path.join(process.env.SystemRoot ?? "C:\\Windows", folder, "WindowsPowerShell", "v1.0", "powershell.exe");
     const result = Bun.spawnSync([shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
