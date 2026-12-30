@@ -20,7 +20,7 @@ import { useFileActions } from "./files-actions";
 import { RenameField } from "./files-rename-field";
 import { useSeen } from "./git-links";
 
-type Menu = { entry: FileEntry | null; left: number; top: number; anchor: HTMLElement; closing?: boolean };
+type Menu = { entry: FileEntry | null; picked: FileEntry[]; left: number; top: number; anchor: HTMLElement; closing?: boolean };
 
 type PanelProps = { open: boolean; available: number; overlay: boolean };
 const SIZE_KEY = "chat-files";
@@ -74,7 +74,7 @@ function FilePanel({ open, available, overlay, children }: PanelProps & { childr
   </Collapsible>;
 }
 
-type DragProps = { onTreeDrag: (item: TreeEntry | null) => void };
+type DragProps = { onTreeDrag: (items: TreeEntry[] | null) => void };
 
 export function ChatFiles({ space, open, onClose, available, overlay, onTreeDrag }: PanelProps & DragProps & { space: ChatSpace; onClose: () => void }) {
   const { pc, root, loading, message, retry } = useSpaceFolder(space);
@@ -133,7 +133,9 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
   const [expanded, setExpanded] = useState(new Set([root]));
   const [menu, setMenu] = useState<Menu | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState(new Set<string>());
+  const anchorPath = useRef<string | null>(null);
+  const entries = useRef(new WeakMap<HTMLButtonElement, FileEntry>());
   const tree = useRef<HTMLDivElement>(null);
   const places = useQuery({ queryKey: ["files", "places"], retry: false, staleTime: 30000,
     queryFn: ({ signal }) => getJson<Places>("/api/v1/files/places", signal) });
@@ -148,6 +150,33 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
   const results = useQuery({ queryKey: ["files", "search", root, query, hidden], enabled: Boolean(query) && search === query, retry: false,
     queryFn: ({ signal }) => getJson<Pick<Listing, "entries" | "truncated">>(listUrl(root) + "&q=" + encodeURIComponent(query) + (hidden ? "&hidden=1" : ""), signal) });
 
+  // 펼친 하위 폴더와 검색 결과 모두 화면에 보이는 순서를 따른다. 닫히는 중인 가지는 뺀다.
+  function rows() {
+    return Array.from(tree.current!.querySelectorAll<HTMLButtonElement>(".chat-file-row")).flatMap((button) => {
+      const entry = entries.current.get(button);
+      return entry && !button.closest('[data-slot="collapsible-content"][data-state="closed"]') ? [{ button, entry }] : [];
+    });
+  }
+  function select(path: string | null, range = false, add = false) {
+    if (range && path && anchorPath.current) {
+      const paths = rows().map(({ entry }) => entry.path);
+      const from = paths.indexOf(anchorPath.current), to = paths.indexOf(path);
+      if (from >= 0 && to >= 0) {
+        const next = new Set(add ? selected : []);
+        for (const item of paths.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(item);
+        setSelected(next);
+        return;
+      }
+    }
+    anchorPath.current = path;
+    const next = new Set(add ? selected : []);
+    if (path && !next.delete(path)) next.add(path);
+    setSelected(next);
+  }
+  function picked<T extends TreeEntry>(entry: T): (T | FileEntry)[] {
+    if (!selected.has(entry.path) || selected.size < 2) return [entry];
+    return rows().map((row) => row.entry).filter((item) => selected.has(item.path));
+  }
   function toggle(path: string) {
     setExpanded((before) => {
       const next = new Set(before);
@@ -158,7 +187,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
   function reveal(path: string) {
     setText("");
     setQuery("");
-    setSelected(path);
+    select(path);
     const next = new Set(expanded).add(root);
     for (let at: string | null = path; at && at !== root; at = parentOf(at)) next.add(at);
     setExpanded(next);
@@ -178,16 +207,29 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
     event.stopPropagation();
     const anchor = event.currentTarget;
     const box = anchor.getBoundingClientRect();
-    setSelected(entry?.path ?? root);
-    setMenu({ entry, anchor, left: event.clientX || box.left, top: Math.max(4, Math.min(event.clientY || box.bottom, window.innerHeight - 428)) });
+    if (!entry || !selected.has(entry.path)) select(entry?.path ?? null);
+    setMenu({ entry, picked: entry ? picked(entry) : [], anchor, left: event.clientX || box.left, top: Math.max(4, Math.min(event.clientY || box.bottom, window.innerHeight - 428)) });
   }
-  function items(entry: FileEntry | null): MenuEntry[] {
+  function items({ entry, picked }: Menu): MenuEntry[] {
     const path = entry?.path ?? root;
     const folder = !entry || entry.kind === "directory";
     const linked = systemLinked(path);
     const list: MenuEntry[] = [];
     const item = (id: string, label: string, onSelect: () => void, disabled = false) =>
       list.push({ kind: "item", id, label, onSelect, disabled, danger: id === "delete" });
+    if (picked.length > 1) {
+      // 함께 고른 상위 폴더가 이미 포함하는 항목은 두 번 옮기거나 지우지 않는다.
+      const folders = new Set(picked.filter((file) => file.kind === "directory").map((file) => file.path));
+      const targets = folders.size ? picked.filter((file) => {
+        for (let at = parentOf(file.path); at; at = parentOf(at)) if (folders.has(at)) return false;
+        return true;
+      }) : picked;
+      list.push({ kind: "label", id: "count", label: `${picked.length}개 선택` });
+      item("cut", "잘라내기", () => actions.cutOrCopy(targets, "cut"), busy);
+      item("copy", "복사", () => actions.cutOrCopy(targets, "copy"), busy);
+      item("delete", "삭제", () => actions.requestRemove(targets), busy);
+      return list;
+    }
     if (folder) {
       if (!entry?.link) item("open", "열기", () => reveal(path));
       item("files", "Relay 파일 탐색기로 열기", () => openLocalFolder(path));
@@ -227,7 +269,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
         // 경로는 이 창에만 남긴다. 외부에서 들어오는 드래그 데이터는 첨부로 해석하지 않는다.
         event.dataTransfer.setData(CHAT_TREE_DRAG, entry.kind);
         event.dataTransfer.effectAllowed = "copy";
-        onTreeDrag(entry);
+        onTreeDrag(picked(entry));
       },
       onDragEnd: () => onTreeDrag(null),
     };
@@ -244,17 +286,32 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
       const next = await actions.changeName(entry, value);
       if (!next) return false;
       setRenaming(null);
-      setSelected(next);
+      select(next);
       return true;
     }} />;
     const branch = folder && !hit && !entry.link;
     const change = folder ? undefined : marks?.changed.get(pathKey(path))?.change, inside = folder && Boolean(marks?.folders.has(pathKey(path)) || marks?.changed.has(pathKey(path)));
     const button = <button type="button" key={path} className="chat-file-row" {...dragProps(entry)} aria-label={change ? `${name}, ${CHANGES[change][1]}` : name} data-tooltip={barePath(path)}
       data-change={change} aria-description={inside ? "바뀐 파일이 들어 있음" : undefined}
-      data-selected={selected === path || undefined} data-cut={clipboard?.mode === "cut" && clipboard.paths.includes(path) || undefined}
-      onContextMenu={(event) => showMenu(event, entry)} onClick={() => {
-        setSelected(path);
-        if (!folder) actions.openFile(entry);
+      ref={(button) => { if (button) entries.current.set(button, entry); }}
+      aria-pressed={selected.has(path)} data-selected={selected.has(path) || undefined} data-cut={clipboard?.mode === "cut" && clipboard.paths.includes(path) || undefined}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        const visible = rows();
+        const at = visible.findIndex(({ button }) => button === event.currentTarget);
+        const next = visible[at + (event.key === "ArrowUp" ? -1 : 1)];
+        if (!next) return;
+        select(next.entry.path, event.shiftKey, event.shiftKey && (event.ctrlKey || event.metaKey));
+        next.button.focus();
+      }}
+      onDoubleClick={(event) => {
+        if (!folder && !event.shiftKey && !event.ctrlKey && !event.metaKey) actions.openFile(entry);
+      }}
+      onContextMenu={(event) => showMenu(event, entry)} onClick={(event) => {
+        select(path, event.shiftKey, event.ctrlKey || event.metaKey);
+        if (event.shiftKey || event.ctrlKey || event.metaKey) { event.preventDefault(); return; }
+        if (!folder) { if (event.detail === 0) actions.openFile(entry); }
         else if (entry.link) openLocalFolder(path);
         else if (hit) reveal(path);
       }}>
@@ -274,15 +331,15 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
     <InputGroup className="chat-files-search">
       <InputGroupAddon><Search /></InputGroupAddon>
       <InputGroupInput aria-label="스페이스 파일 검색" placeholder="파일 및 폴더 검색" maxLength={256} value={text}
-        onChange={(event) => setText(event.target.value)} onKeyDown={(event) => {
-          if (event.key === "Escape" && text && !event.nativeEvent.isComposing) { event.stopPropagation(); setText(""); }
+        onChange={(event) => { select(null); setText(event.target.value); }} onKeyDown={(event) => {
+          if (event.key === "Escape" && text && !event.nativeEvent.isComposing) { event.stopPropagation(); select(null); setText(""); }
         }} />
-      {text && <InputGroupAddon align="inline-end"><InputGroupButton size="icon-xs" aria-label="검색 지우기" onClick={() => setText("")}><X /></InputGroupButton></InputGroupAddon>}
+      {text && <InputGroupAddon align="inline-end"><InputGroupButton size="icon-xs" aria-label="검색 지우기" onClick={() => { select(null); setText(""); }}><X /></InputGroupButton></InputGroupAddon>}
     </InputGroup>
     <div className="chat-files-tree" ref={tree} tabIndex={-1} onContextMenu={(event) => showMenu(event, null)}>
       <div className="chat-files-root">
         <button type="button" className="chat-file-row" {...(!search && dragProps({ kind: "directory", path: root, name: root, size: null }))} data-tooltip={barePath(root)} aria-expanded={search ? undefined : expanded.has(root)}
-          onClick={() => search ? setText("") : toggle(root)}>
+          onClick={() => { select(null); if (search) setText(""); else toggle(root); }}>
           {!search && <ChevronRight className="chat-file-chevron" />}<span className="chat-file-name">{search ? "검색 결과" : root.split(/[\\/]/).filter(Boolean).pop() || root}</span>
         </button>
         <button type="button" className="chat-icon-button" aria-label="파일 새로 고침" data-tooltip="새로 고침" onClick={() => {
@@ -301,7 +358,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
         : <Collapsible open={expanded.has(root)}><CollapsibleContent><Directory path={root} render={(entry) => row(entry)} /></CollapsibleContent></Collapsible>}
     </div>
     {actions.dialogs}
-    {menu && <DesktopMenu key={menu.left + ":" + menu.top} className="chat-file-menu" items={items(menu.entry)} position={menu} leaving={Boolean(menu.closing)}
+    {menu && <DesktopMenu key={menu.left + ":" + menu.top} className="chat-file-menu" items={items(menu)} position={menu} leaving={Boolean(menu.closing)}
       onClose={(focus) => { setMenu({ ...menu, closing: true }); if (focus) menu.anchor.focus({ preventScroll: true }); }}
       onExited={() => setMenu((current) => current?.closing ? null : current)} />}
   </>;

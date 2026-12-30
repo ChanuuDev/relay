@@ -368,7 +368,7 @@ function ChatMain() {
   const mobile = useMobileApp() !== null;
   const dropKey = draftKeyOf(view);
   const editor = useRef<ChatEditorHandle>(null);
-  const [treeDrag, setTreeDrag] = useState<TreeEntry | null>(null);
+  const [treeDrag, setTreeDrag] = useState<TreeEntry[] | null>(null);
   useEffect(() => setTreeDrag(null), [dropKey]);
   const workarea = useRef<HTMLDivElement>(null);
   const [workWidth, setWorkWidth] = useState(0);
@@ -418,15 +418,19 @@ function ChatMain() {
     try { localStorage.setItem("relay-chat-files", filesOpen ? "closed" : "open"); } catch { /* 이 창에서만 유지한다. */ }
   }
   const spaceId = view.kind === "space" ? view.id : space?.id ?? null;
-  function dropEntry(entry: TreeEntry) {
+  function dropEntries(entries: TreeEntry[]) {
     setTreeDrag(null);
     // 다른 PC의 파일은 이 PC에서 읽어 붙일 수 없다. 그 PC의 봇이 바로 여는 경로를 넣는다.
-    if (entry.kind === "directory" || peerPath(entry.path)) {
-      if (!editor.current?.insertPath(barePath(entry.path), entry.kind)) useChat.getState().say("입력 길이를 초과해 경로를 넣지 못했습니다.");
-    } else {
-      useComposer.getState().add(key, [fileAttachment(entry)]);
-      editor.current?.focus();
+    const files: TreeEntry[] = [];
+    for (const entry of entries) {
+      if (entry.kind === "file" && !peerPath(entry.path)) files.push(entry);
+      else if (!editor.current?.insertPath(barePath(entry.path), entry.kind)) {
+        useChat.getState().say("입력 길이를 초과해 경로를 넣지 못했습니다.");
+        break;
+      }
     }
+    if (files.length) useComposer.getState().add(key, files.map(fileAttachment));
+    editor.current?.focus();
     if (!wide) setOverlay(false);
   }
   const messages = view.kind === "thread" ? detail?.messages ?? [] : [];
@@ -442,7 +446,7 @@ function ChatMain() {
     {mobile ? <ChatInfo key={`info:${key}`} thread={thread} bot={bot} messages={messages} space={space} />
       : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space} working={working} filesOpen={filesOpen} toggleFiles={toggleFiles} />}
     <div className={mobile ? "contents" : "chat-workarea"} ref={workarea}>
-      <ChatStage key={`stage:${key}`} treeDrag={treeDrag} onTreeDrop={dropEntry} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
+      <ChatStage key={`stage:${key}`} treeDrag={treeDrag} onTreeDrop={dropEntries} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
         <ChatNotice />
         <ChatAwayBar />
         <ChatComposer editor={editor} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
@@ -530,7 +534,7 @@ function SwitchLine({ item, reply }: { item: ChatSwitch; reply?: ChatMessage }) 
 }
 
 /** 대화와 그 위에 떠 있는 입력부(children). 대화는 헤더 아래부터 채팅 칸의 맨 아래까지 하나로 구르고, 입력부 둘레에서 서서히 흐려진다. */
-function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, treeDrag, onTreeDrop, children }: { treeDrag: TreeEntry | null; onTreeDrop: (entry: TreeEntry) => void; messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; thread?: ChatThread; relayBotId: string | null; /** 스페이스에서 여는 새 채팅이면 그 스페이스의 이름. */ space?: string; children: ReactNode }) {
+function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, treeDrag, onTreeDrop, children }: { treeDrag: TreeEntry[] | null; onTreeDrop: (entries: TreeEntry[]) => void; messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; thread?: ChatThread; relayBotId: string | null; /** 스페이스에서 여는 새 채팅이면 그 스페이스의 이름. */ space?: string; children: ReactNode }) {
   const segments = useMemo(() => progressSegments(messages), [messages]);
   const switches = useMemo(() => (canSwitch(thread) ? chatSwitches(messages) : NO_SWITCHES), [messages, thread]);
   const last = messages.findLast((message) => message.role === "assistant");
@@ -591,7 +595,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
     <ChatJump view={view} />
     <div className="chat-dock" ref={view.dock}>{children}</div>
-    {treeDrag && <div className="chat-drop chat-tree-drop" aria-hidden="true"><span><Upload />{treeDrag.kind === "directory" ? "폴더 경로 넣기" : peerPath(treeDrag.path) ? "파일 경로 넣기" : "파일 첨부하기"}</span></div>}
+    {treeDrag && <div className="chat-drop chat-tree-drop" aria-hidden="true"><span><Upload />{treeDrag.length > 1 ? `선택한 항목 ${treeDrag.length}개 넣기` : treeDrag[0]!.kind === "directory" ? "폴더 경로 넣기" : peerPath(treeDrag[0]!.path) ? "파일 경로 넣기" : "파일 첨부하기"}</span></div>}
   </div>;
 }
 

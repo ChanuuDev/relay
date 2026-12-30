@@ -22,6 +22,135 @@ async function open(page: Page) {
 const threads = async () => (await api<{ items: Array<{ id: string; spaceId?: string; targetName: string; title: string }> }>("/api/v1/chats")).items;
 const spaces = async () => (await api<{ supported?: boolean; items: Array<{ id: string; name: string; workDir: string | null; workDirName: string | null; bots: Array<{ name: string }>; workDirIssue?: { kind: string } }> }>("/api/v1/chats/spaces")).items;
 
+test("채팅 파일 트리의 클릭·범위·개별 선택과 여러 파일 첨부, 더블클릭 열기", async ({ page }) => {
+  const root = path.join(env.dir, "작업 자료"), docs = path.join(root, "문서");
+  mkdirSync(docs, { recursive: true });
+  const names = ["01-계획.md", "02-초안.md", "03-검토.md", "04-확정.md", "05-배포.md"];
+  names.forEach((name, i) => writeFileSync(path.join(i < 2 ? docs : root, name), "파일 내용 " + i));
+  await api("/api/v1/chats/spaces", { name: "문서", workDir: root, workDirName: null, bots: [] });
+  const { chat, errors } = await open(page);
+  const maximize = chat.getByRole("button", { name: /최대화/ }).first();
+  if (await maximize.isVisible()) await maximize.click();
+  await chat.getByRole("button", { name: "문서 스페이스에서 새 채팅" }).click();
+  const panel = chat.getByRole("complementary", { name: "스페이스 파일" });
+  const file = (index: number) => panel.getByRole("button", { name: names[index], exact: true });
+  const selected = panel.locator(".chat-file-row[data-selected] .chat-file-name");
+  const viewer = page.locator('.window[data-window="viewer"]');
+  const folder = panel.getByRole("button", { name: "문서", exact: true });
+  await folder.click();
+  await file(3).click();
+  await expect(selected).toHaveText([names[3]]);
+  await file(0).click({ modifiers: ["Shift"] });
+  await expect(selected).toHaveText(names.slice(0, 4));
+  await file(1).click({ modifiers: ["Control"] });
+  await file(4).click({ modifiers: ["Control"] });
+  const chosen = [names[0], names[2], names[3], names[4]];
+  await expect(selected).toHaveText(chosen);
+  await expect(viewer).toHaveCount(0);
+  await shot(panel, "tree-multi");
+  await file(2).click({ button: "right" });
+  await expect(page.locator(".chat-file-menu")).toContainText("4개 선택");
+  await page.keyboard.press("Escape");
+  await file(2).dragTo(chat.locator(".chat-scroll"));
+  await expect(chat.locator(".chat-composer .chat-chip")).toHaveText(chosen);
+  await file(0).click();
+  await file(2).click({ modifiers: ["Shift"] });
+  await expect(selected).toHaveText(names.slice(0, 3));
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(selected).toHaveText(names.slice(0, 2));
+  await folder.click({ modifiers: ["Control"] });
+  await expect(folder).toHaveAttribute("aria-expanded", "true");
+  await expect(selected).toHaveText(["문서", ...names.slice(0, 2)]);
+  await panel.getByRole("textbox").fill(".md");
+  await expect(panel.getByRole("button", { name: /\.md$/ })).toHaveCount(5);
+  await expect(selected).toHaveCount(0);
+  await file(0).click();
+  await file(4).click({ modifiers: ["Control"] });
+  await expect(selected).toHaveCount(2);
+  await expect(viewer).toHaveCount(0);
+  await file(1).dblclick();
+  await expect(viewer).toContainText("파일 내용 1");
+  expect(errors).toEqual([]);
+});
+
+test("채팅 첨부 창의 여덟 방향 크기 조절과 파일·폴더 즐겨찾기", async ({ page }) => {
+  const root = path.join(env.dir, "작업 자료");
+  mkdirSync(path.join(root, "사진"), { recursive: true });
+  writeFileSync(path.join(root, "검토.md"), "초안");
+  await api("/api/v1/chats/spaces", { name: "첨부", workDir: root, workDirName: null, bots: [] });
+  const { chat, errors } = await open(page);
+  await chat.getByRole("button", { name: "첨부 스페이스에서 새 채팅" }).click();
+  const plus = chat.locator(".chat-composer").getByRole("button", { name: "첨부", exact: true });
+  const panel = page.locator(".chat-attach");
+  const choose = async (name: RegExp) => {
+    await plus.click();
+    await panel.getByRole("menuitem", { name }).click();
+    await expect(panel.locator(".chat-attach-resize")).toHaveCount(8);
+  };
+  await choose(/Relay 메모/);
+  const box = async () => (await panel.boundingBox())!;
+  for (const dir of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+    const handle = panel.locator(`[data-window-resize-handle="${dir}"]`);
+    await handle.hover();
+    const from = await box(), h = (await handle.boundingBox())!;
+    const dx = dir.includes("w") ? -30 : dir.includes("e") ? 30 : 0;
+    const dy = dir.includes("n") ? -30 : dir.includes("s") ? 12 : 0;
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 + dx, h.y + h.height / 2 + dy, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const to = await box();
+      return [to.x - from.x, to.y - from.y, to.width - from.width, to.height - from.height].map(Math.round);
+    }, { message: dir }).toEqual([Math.min(dx, 0), Math.min(dy, 0), Math.abs(dx), Math.abs(dy)]);
+  }
+  const resized = await box();
+  await panel.getByRole("button", { name: "완료" }).click();
+  await choose(/파일 탐색기/);
+  await expect.poll(async () => (await box()).width).toBe(Math.round(resized.width));
+  await expect.poll(async () => (await box()).height).toBe(Math.round(resized.height));
+  const search = panel.getByRole("searchbox");
+  await search.fill(root);
+  await search.press("Enter");
+  const file = panel.getByRole("option", { name: "검토.md" });
+  const folder = panel.getByRole("button", { name: "사진", exact: true });
+  for (const target of [file, folder]) {
+    await target.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "즐겨찾기에 추가" }).click();
+    await expect(target.locator(".chat-pick-star")).toHaveAttribute("data-pinned", "true");
+  }
+  await expect(chat.locator(".chat-composer .chat-chip")).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await shot(panel, "attach-favorites");
+  await panel.getByRole("button", { name: "즐겨찾기 및 위치 목록" }).click();
+  await panel.getByRole("button", { name: "완료" }).click();
+  await choose(/파일 탐색기/);
+  const favorites = panel.getByRole("listbox", { name: "즐겨찾기" });
+  await expect(favorites.locator(".chat-pick-name")).toHaveText(["검토.md", "사진"]);
+  await favorites.getByRole("option").click();
+  await favorites.getByRole("button", { name: "사진 폴더 붙이기" }).click();
+  await expect(chat.locator(".chat-composer .chat-chip")).toHaveText(["검토.md", "사진"]);
+  await favorites.getByRole("option").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "즐겨찾기에서 제거" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".chat-link-menu")).toHaveCount(0);
+  await expect(favorites).toBeVisible();
+  await favorites.getByRole("option").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "즐겨찾기에서 제거" }).click();
+  await expect(favorites.locator(".chat-pick-name")).toHaveText(["사진"]);
+  await expect(chat.locator(".chat-composer .chat-chip")).toHaveText(["검토.md", "사진"]);
+  expect(readFileSync(path.join(root, "검토.md"), "utf8")).toBe("초안");
+  await favorites.getByRole("button", { name: "사진", exact: true }).click();
+  await expect(panel.locator(".chat-pick-here")).toHaveText("사진");
+  await page.setViewportSize({ width: 480, height: 360 });
+  await expect.poll(async () => {
+    const r = await box();
+    return r.x >= 11 && r.y >= 11 && r.x + r.width <= 469 && r.y + r.height <= 349;
+  }).toBe(true);
+  await panel.getByRole("button", { name: "완료" }).click();
+  await expect(panel).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("채팅 파일 트리의 왼쪽 경계를 조절하고 폴더 경로와 파일을 대화로 끌어 놓는다", async ({ page }) => {
   const root = path.join(env.dir, "드롭 작업");
   const folder = path.join(root, "기획 자료");
@@ -265,6 +394,9 @@ test("다른 PC의 스페이스는 PC 이름과 파일을 그대로 보이고, �
   await expect(chat.locator(".chat-composer .chat-chip")).toHaveCount(0);
   await row("최종.md").click();
   const viewer = page.locator('.window[data-window="viewer"]');
+  await expect(row("최종.md")).toHaveAttribute("aria-pressed", "true");
+  await expect(viewer).toHaveCount(0);
+  await row("최종.md").dblclick();
   await expect(viewer).toContainText("다른 PC의 초안");
   await expect(viewer.locator(".viewer-status-side")).toHaveText(path.join(root, "문서", "최종.md"));
   await shot(page, "chat-files-away-viewer");

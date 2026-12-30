@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { openSketch } from "./sketch";
 import { Popover } from "radix-ui";
-import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, History, Image as ImageIcon, MessagesSquare, Paperclip, PencilRuler, Plus, Search, Upload, Workflow, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, History, Image as ImageIcon, MessagesSquare, Paperclip, PencilRuler, Plus, Search, Star, Upload, Workflow, X, type LucideIcon } from "lucide-react";
 import { sharedChatImage, chatUploadIdOf, MAX_CHAT_ATTACHMENTS, MAX_CHAT_UPLOAD_BYTES, relativeTime, STATUS_LABELS, type Session } from "@relay/core";
 import { useBlueprints } from "../../lib/blueprint";
+import { currentCredentials } from "../../lib/browser-mode";
 import type { ListData } from "../../lib/queries";
 import { getJson, listUrl, type FileEntry, type Listing, type Places } from "../../lib/files";
 import { childMap, labelOf, pathOf, search, useNotes, visibleRows, type Item } from "../../lib/notes";
@@ -12,6 +13,8 @@ import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession } 
 import { draftKeyOf, useChat, type ChatAttachment } from "../../lib/chat";
 import { useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { AttachmentMenu } from "./chat-attachment-menu";
+import { useAttachResize } from "./chat-attach-resize";
+import { ChatContextMenu } from "./chat-context-menu";
 import { touchScreen } from "../../lib/touch";
 import { useMobileApp } from "../../mobile/slots";
 
@@ -189,20 +192,51 @@ function NotePicker({ has, toggle }: PickerProps) {
 const onThisPc = (target: string) => !/^remote:/i.test(target);
 const byName = new Intl.Collator("ko-KR", { numeric: true, sensitivity: "base" });
 /** 탐색기에서 마지막으로 본 폴더. 팝오버를 다시 열어도 그 자리에서 시작한다. */
-let lastFolder: string | null = null;
+let lastFolder: { pc: string; path: string | null } | null = null;
 
 export type TreeEntry = Pick<FileEntry, "name" | "path" | "kind" | "size">;
 export const fileAttachment = (entry: TreeEntry): ChatAttachment => ({
   kind: entry.kind === "directory" ? "directory" : "file", name: clip(entry.name || entry.path), path: entry.path, ...(entry.size !== null && entry.kind === "file" ? { size: entry.size } : {}),
 });
 
+/** 첨부용 즐겨찾기는 폴더 외에 파일도 담는다. 다른 PC에서는 해당 경로를 노출하지 않는다. */
+function readFavorites(key: string): TreeEntry[] {
+  try {
+    const items = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(items) ? items.filter((item) => item && typeof item.name === "string" &&
+      typeof item.path === "string" && onThisPc(item.path) && (item.kind === "file" || item.kind === "directory")) : [];
+  } catch { return []; }
+}
+
 /** 이 PC의 파일과 폴더를 고른다. 경로가 봇에게 간다. */
-function FilePicker({ has, toggle }: PickerProps) {
-  const [location, setLocation] = useState<string | null>(lastFolder);
+function FilePicker({ has, toggle, pc }: PickerProps & { pc: string }) {
+  const [location, setLocation] = useState<string | null>(lastFolder?.pc === pc ? lastFolder.path : null);
   const [places, setPlaces] = useState<Places | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const storageKey = "relay-chat-favorites:" + pc;
+  const [favorites, setFavorites] = useState(() => readFavorites(storageKey));
+  const [menu, setMenu] = useState<{ entry: TreeEntry; anchor: HTMLElement; left: number; top: number } | null>(null);
+  const pathKey = (path: string) => places?.platform === "win32" ? path.replaceAll("/", "\\").toLowerCase() : path;
+  const pinned = new Set(favorites.map((entry) => pathKey(entry.path)));
+  function context(event: MouseEvent<HTMLElement>, entry: TreeEntry) {
+    event.preventDefault();
+    event.stopPropagation();
+    const anchor = event.currentTarget.querySelector("button") ?? event.currentTarget;
+    const box = anchor.getBoundingClientRect();
+    setMenu({ entry, anchor, left: event.clientX || box.left, top: event.clientY || box.bottom });
+  }
+  function favorite({ name, kind, path }: TreeEntry) {
+    const next = pinned.has(pathKey(path)) ? favorites.filter((item) => pathKey(item.path) !== pathKey(path))
+      : [...favorites, { name, kind, path, size: null }];
+    setFavorites(next);
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { useChat.getState().say("즐겨찾기를 저장하지 못했습니다. 이 창에서만 유지됩니다."); }
+  }
+  const popup = menu && <ChatContextMenu key={menu.entry.path} anchor={menu.anchor} position={menu} close={() => setMenu((current) => current === menu ? null : current)}
+    items={[{ kind: "item", id: "favorite", label: pinned.has(pathKey(menu.entry.path)) ? "즐겨찾기에서 제거" : "즐겨찾기에 추가",
+      onSelect: () => favorite(menu.entry) }]} />;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -210,7 +244,7 @@ function FilePicker({ has, toggle }: PickerProps) {
     return () => controller.abort();
   }, []);
   useEffect(() => {
-    lastFolder = location;
+    lastFolder = { pc, path: location };
     setFilter("");
     setError(null);
     if (location === null) { setListing(null); return; }
@@ -221,7 +255,7 @@ function FilePicker({ has, toggle }: PickerProps) {
       setError(reason instanceof Error ? reason.message : "폴더를 읽지 못했습니다.");
     });
     return () => controller.abort();
-  }, [location]);
+  }, [location, pc]);
 
   /** 찾는 칸에 절대 경로를 붙여 넣고 Enter를 누르면 그 폴더로 간다. */
   const jump = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -233,21 +267,45 @@ function FilePicker({ has, toggle }: PickerProps) {
   const finder = (placeholder: string) => <label className="chat-pick-search"><Search aria-hidden="true" />
     <input type="search" value={filter} placeholder={placeholder} aria-label={placeholder} autoFocus={!touchScreen} onChange={(event) => setFilter(event.target.value)} onKeyDown={jump} /></label>;
 
+  function row(entry: TreeEntry, shortcut = false) {
+    const attachment = fileAttachment(entry);
+    const on = has(attachment), directory = entry.kind === "directory";
+    const Icon = directory ? Folder : FileIcon;
+    return <div key={entry.path} className="chat-pick-row" data-kind={entry.kind} data-on={on || undefined}
+      data-tooltip={entry.path} onContextMenu={(event) => context(event, entry)}>
+      <button type="button" className="chat-pick-main" role={directory ? undefined : "option"} aria-selected={directory ? undefined : on}
+        onClick={() => directory ? setLocation(entry.path) : toggle(attachment)}>
+        <Star className="chat-pick-caret chat-pick-star" data-pinned={!shortcut && pinned.has(pathKey(entry.path)) || undefined} aria-hidden="true" />
+        <Icon aria-hidden="true" /><span className="chat-pick-name">{entry.name}</span>
+        {shortcut && <span className="chat-pick-where" aria-hidden="true">{entry.path}</span>}
+      </button>
+      {directory ? <Mark on={on} label={on ? `${entry.name} 폴더 빼기` : `${entry.name} 폴더 붙이기`} onClick={() => toggle(attachment)} />
+        : on && <Check className="chat-pick-check" aria-hidden="true" />}
+    </div>;
+  }
+
   if (location === null) {
     const starts = places ? [...places.places.map((place) => ({ key: `p:${place.path}`, label: place.label, path: place.path, Icon: Folder })),
       ...places.drives.filter((drive) => onThisPc(drive.path)).map((drive) => ({ key: `d:${drive.path}`, label: drive.label || drive.path, path: drive.path, Icon: HardDrive }))] : [];
     return <>
       {finder("경로를 붙여 넣고 Enter")}
       <div className="chat-pick-list" role="list" aria-label="이 PC의 위치">
+        {favorites.length > 0 && <div role="listitem" className="chat-pick-favorites">
+          <strong><Star aria-hidden="true" />즐겨찾기</strong>
+          <div role="listbox" aria-label="즐겨찾기" aria-multiselectable="true">{favorites.map((entry) => row(entry, true))}</div>
+        </div>}
         {!places && !error && <p className="chat-pick-empty">위치를 불러오는 중…</p>}
         {error && <p className="chat-pick-empty" role="alert">{error}</p>}
-        {starts.map(({ key, label, path, Icon }) => <div key={key} className="chat-pick-row" data-kind="directory" role="listitem">
+        {starts.map(({ key, label, path, Icon }) => <div key={key} className="chat-pick-row" data-kind="directory" role="listitem"
+          onContextMenu={(event) => context(event, { path, name: label, kind: "directory", size: null })}>
           <button type="button" className="chat-pick-main" onClick={() => setLocation(path)}>
-            <span className="chat-pick-caret" data-hidden="" aria-hidden="true" /><Icon aria-hidden="true" /><span className="chat-pick-name">{label}</span>
+            <Star className="chat-pick-caret chat-pick-star" data-pinned={pinned.has(pathKey(path)) || undefined} aria-hidden="true" />
+            <Icon aria-hidden="true" /><span className="chat-pick-name">{label}</span>
             <ChevronRight className="chat-pick-go" aria-hidden="true" />
           </button>
         </div>)}
       </div>
+      {popup}
       <p className="chat-pick-foot">파일과 폴더는 이 PC의 경로로 전합니다. 봇이 직접 열어 봅니다.</p>
     </>;
   }
@@ -257,11 +315,14 @@ function FilePicker({ has, toggle }: PickerProps) {
   // 폴더 먼저, 이름 순(숫자는 크기대로).
   const entries = current ? current.entries.filter((entry) => !entry.hidden && onThisPc(entry.path) && (!needle || entry.name.toLocaleLowerCase("ko-KR").includes(needle)))
     .sort((a, b) => (a.kind !== b.kind ? (a.kind === "directory" ? -1 : 1) : byName.compare(a.name, b.name))) : [];
-  const here: ChatAttachment | null = current ? fileAttachment({ name: current.name, path: current.path, kind: "directory", size: null }) : null;
+  const folder: TreeEntry | null = current ? { name: current.name || current.path, path: current.path, kind: "directory", size: null } : null;
+  const here = folder && fileAttachment(folder);
   return <>
-    <div className="chat-pick-path">
+    <div className="chat-pick-path" onContextMenu={(event) => { if (folder) context(event, folder); }}>
       <button type="button" className="chat-pick-up" aria-label={current?.parent ? "위 폴더로" : "위치 목록으로"} data-tooltip={current?.parent ? "위 폴더로" : "위치 목록으로"}
         onClick={() => setLocation(current?.parent && onThisPc(current.parent) ? current.parent : null)}><ArrowLeft aria-hidden="true" /></button>
+      <button type="button" className="chat-pick-up" aria-label="즐겨찾기 및 위치 목록" data-tooltip="즐겨찾기 및 위치 목록"
+        onClick={() => setLocation(null)}><Star className={pinned.has(pathKey(location)) ? "chat-pick-star" : undefined} aria-hidden="true" /></button>
       <span className="chat-pick-here" data-tooltip={current?.path ?? location}>{current?.name || location}</span>
       {here && <button type="button" className="chat-pick-this" data-on={has(here) || undefined} aria-pressed={has(here)} onClick={() => toggle(here)}>
         {has(here) ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}이 폴더</button>}
@@ -271,26 +332,10 @@ function FilePicker({ has, toggle }: PickerProps) {
       {error && <p className="chat-pick-empty" role="alert">{error}</p>}
       {!error && !current && <p className="chat-pick-empty">폴더를 읽는 중…</p>}
       {current && entries.length === 0 && <p className="chat-pick-empty">{needle ? "찾는 항목이 없습니다." : "빈 폴더입니다."}</p>}
-      {entries.map((entry) => {
-        const attachment = fileAttachment(entry);
-        const on = has(attachment);
-        if (entry.kind === "directory") {
-          return <div key={entry.path} className="chat-pick-row" data-kind="directory">
-            <button type="button" className="chat-pick-main" onClick={() => setLocation(entry.path)}>
-              <span className="chat-pick-caret" data-hidden="" aria-hidden="true" /><Folder aria-hidden="true" /><span className="chat-pick-name">{entry.name}</span>
-            </button>
-            <Mark on={on} label={on ? `${entry.name} 폴더 빼기` : `${entry.name} 폴더 붙이기`} onClick={() => toggle(attachment)} />
-          </div>;
-        }
-        return <div key={entry.path} className="chat-pick-row" data-kind="file" data-on={on || undefined}>
-          <button type="button" className="chat-pick-main" role="option" aria-selected={on} onClick={() => toggle(attachment)}>
-            <span className="chat-pick-caret" data-hidden="" aria-hidden="true" /><FileIcon aria-hidden="true" /><span className="chat-pick-name">{entry.name}</span>
-          </button>
-          {on && <Check className="chat-pick-check" aria-hidden="true" />}
-        </div>;
-      })}
+      {entries.map((entry) => row(entry))}
       {current?.truncated && <p className="chat-pick-empty">항목이 많아 앞부분만 보입니다. 이름으로 찾아 보세요.</p>}
     </div>
+    {popup}
   </>;
 }
 
@@ -409,6 +454,24 @@ function ChatPicker({ has, toggle, current }: PickerProps & { current?: string }
 type View = "menu" | "notes" | "blueprints" | "sessions" | "chats" | "files";
 const TITLES: Record<Exclude<View, "menu">, string> = { notes: "Relay 메모", blueprints: "블루프린트", sessions: "Relay 세션", chats: "다른 채팅", files: "파일 탐색기" };
 
+/** 테두리를 끄는 동안 긴 파일·메모 목록을 다시 정렬하거나 그리지 않는다. */
+const AttachPicker = memo(function AttachPicker({ view, attachments, onToggle, threadId }: {
+  view: Exclude<View, "menu">; attachments: ChatAttachment[]; onToggle: (item: ChatAttachment) => void; threadId?: string;
+}) {
+  const pc = useChat((state) => currentCredentials()?.pc ?? state.pc?.id ?? "local");
+  const keys = useMemo(() => new Set(attachments.map(attachmentKey)), [attachments]);
+  const has = (item: ChatAttachment) => keys.has(attachmentKey(item));
+  const toggle = (item: ChatAttachment) => {
+    if (!has(item) && attachments.length >= MAX_CHAT_ATTACHMENTS) { useChat.getState().say(`한 번에 ${MAX_CHAT_ATTACHMENTS}개까지 붙일 수 있습니다.`); return; }
+    onToggle(item);
+  };
+  if (view === "notes") return <NotePicker has={has} toggle={toggle} />;
+  if (view === "blueprints") return <BlueprintPicker has={has} toggle={toggle} />;
+  if (view === "sessions") return <SessionPicker has={has} toggle={toggle} />;
+  if (view === "chats") return <ChatPicker has={has} toggle={toggle} current={threadId} />;
+  return <FilePicker key={pc} pc={pc} has={has} toggle={toggle} />;
+});
+
 /** 입력창의 `+`. 누르면 위로 팝오버가 떠서 Relay 메모나 이 PC의 파일을 골라 붙인다. */
 export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId }: {
   attachments: ChatAttachment[]; onToggle: (item: ChatAttachment) => void; onUpload: (files: File[]) => Promise<boolean>; disabled?: boolean;
@@ -419,28 +482,26 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
   const [view, setView] = useState<View>("menu");
   const picker = useRef<HTMLInputElement>(null);
   const mobile = useMobileApp() !== null;
-  const keys = useMemo(() => new Set(attachments.map(attachmentKey)), [attachments]);
+  const resize = useAttachResize(open);
   const full = attachments.length >= MAX_CHAT_ATTACHMENTS;
-  const has = (item: ChatAttachment) => keys.has(attachmentKey(item));
-  const toggle = (item: ChatAttachment) => {
-    if (!has(item) && full) { useChat.getState().say(`한 번에 ${MAX_CHAT_ATTACHMENTS}개까지 붙일 수 있습니다.`); return; }
-    onToggle(item);
-  };
   const choice = (next: Exclude<View, "menu">, Icon: LucideIcon, label: string, hint: string) =>
-    <button type="button" className="chat-attach-choice" role="menuitem" onClick={() => setView(next)}>
+    <button type="button" className="chat-attach-choice" role="menuitem" onClick={() => { if (!mobile) resize.restore(); setView(next); }}>
       <span className="chat-attach-icon" data-kind={next}><Icon aria-hidden="true" /></span>
       <span className="chat-attach-text"><strong>{label}</strong><small>{hint}</small></span>
       <ChevronRight className="chat-pick-go" aria-hidden="true" />
     </button>;
 
-  return <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) setView("menu"); }}>
+  return <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) { resize.reset(); setView("menu"); } }}>
+    <Popover.Anchor virtualRef={resize.anchor} />
     <Popover.Trigger asChild>
-      <button type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" data-tooltip="메모·블루프린트·세션·채팅·파일·스케치 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
+      <button ref={resize.trigger} type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" data-tooltip="메모·블루프린트·세션·채팅·파일·스케치 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
     </Popover.Trigger>
     <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
       onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) onUpload(files); }} />
     <Popover.Portal>
-      <Popover.Content className="chat-attach material-menu" data-view={view} side="top" align="start" sideOffset={10} alignOffset={-6} collisionPadding={12}
+      <Popover.Content className="chat-attach material-menu" data-view={view} side="top" align="start" sideOffset={resize.box ? 0 : 10} alignOffset={resize.box ? 0 : -6} collisionPadding={12}
+        avoidCollisions={!resize.box} data-sized={resize.box ? "" : undefined} style={resize.box ? { width: resize.box.width, height: resize.box.height } : undefined}
+        onEscapeKeyDown={(event) => { if (event.target instanceof Element && event.target.closest(".chat-link-menu")) event.preventDefault(); }}
         aria-label={view === "menu" ? "붙일 것 고르기" : TITLES[view]}
         onCloseAutoFocus={(event) => { event.preventDefault(); if (!touchScreen && !document.querySelector('[data-window="sketch"][data-focused]')) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
         {view === "menu" ? <div className="chat-attach-menu" role="menu" aria-label="붙일 것 고르기">
@@ -465,17 +526,14 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
           </button>
         </div> : <div className="chat-attach-panel">
           <div className="chat-attach-head">
-            <button type="button" className="chat-pick-up" aria-label="붙일 것 고르기로 돌아가기" data-tooltip="뒤로" onClick={() => setView("menu")}><ArrowLeft aria-hidden="true" /></button>
+            <button type="button" className="chat-pick-up" aria-label="붙일 것 고르기로 돌아가기" data-tooltip="뒤로" onClick={() => { resize.reset(); setView("menu"); }}><ArrowLeft aria-hidden="true" /></button>
             <strong>{TITLES[view]}</strong>
             <span className="chat-attach-count">{attachments.length ? `${attachments.length}개 붙임` : ""}</span>
             <button type="button" className="chat-attach-done" onClick={() => setOpen(false)}>완료</button>
           </div>
-          {view === "notes" ? <NotePicker has={has} toggle={toggle} />
-            : view === "blueprints" ? <BlueprintPicker has={has} toggle={toggle} />
-            : view === "sessions" ? <SessionPicker has={has} toggle={toggle} />
-            : view === "chats" ? <ChatPicker has={has} toggle={toggle} current={threadId} />
-            : <FilePicker has={has} toggle={toggle} />}
+          <AttachPicker view={view} attachments={attachments} onToggle={onToggle} threadId={threadId} />
         </div>}
+        {!mobile && view !== "menu" && resize.handles}
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;
