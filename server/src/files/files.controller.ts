@@ -59,6 +59,7 @@ export class FilesController {
 
   @Post("save") @HttpCode(200) save(@Body() body: unknown) { return this.files.save(body); }
   @Post("mkdir") @HttpCode(200) mkdir(@Body() body: unknown) { return this.files.mkdir(body); }
+  @Post("mkfile") @HttpCode(200) mkfile(@Body() body: unknown) { return this.files.mkfile(body); }
   @Post("rename") @HttpCode(200) rename(@Body() body: unknown) { return this.files.rename(body); }
   @Post("paste") @HttpCode(200) paste(@Body() body: unknown) { return this.files.paste(body); }
   @Post("delete") @HttpCode(200) remove(@Body() body: unknown) { return this.files.delete(body); }

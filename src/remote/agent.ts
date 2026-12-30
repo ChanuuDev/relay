@@ -7,7 +7,7 @@ import { isStaging } from "../environment";
 import { trialAllows } from "../staging";
 import { gitResponse, serveGit, type GitService } from "../vcs/api";
 import { guardRemote } from "./guard";
-import { deleteItems, fileResponse, listDirectory, searchDirectory, makeFolder, pasteItems, places, renameItem, saveFile, statPath, systemRemover, type Remover } from "../files/files.service";
+import { deleteItems, fileResponse, listDirectory, searchDirectory, makeFile, makeFolder, pasteItems, places, renameItem, saveFile, statPath, systemRemover, type Remover } from "../files/files.service";
 
 /*
  * 이 PC의 파일·Git 저장소·채팅을 원격 서버를 거쳐 브라우저 모드 화면(휴대폰·다른 PC)에서 쓰게 한다(서버 쪽은 server/src/pcs). 원격 모드의 `relay web`이
@@ -59,6 +59,7 @@ async function fileJob(job: AgentJob, url: URL, remove: Remover): Promise<Respon
   if (job.method === "POST" && url.search) throw new RelayError("INVALID_ARGUMENT", "파일 정리 요청은 query를 받지 않습니다.");
   if (route === "POST /api/v1/files/save") return Response.json(saveFile(parsed(job.body)), { headers });
   if (route === "POST /api/v1/files/mkdir") return Response.json(makeFolder(parsed(job.body)), { headers });
+  if (route === "POST /api/v1/files/mkfile") return Response.json(makeFile(parsed(job.body)), { headers });
   if (route === "POST /api/v1/files/rename") return Response.json(renameItem(parsed(job.body)), { headers });
   if (route === "POST /api/v1/files/paste") return Response.json(pasteItems(parsed(job.body)), { headers });
   if (route === "POST /api/v1/files/delete") return Response.json(deleteItems(parsed(job.body), remove), { headers });

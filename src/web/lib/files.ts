@@ -402,20 +402,25 @@ export class UnencodableError extends Error {
   constructor(public char: string) { super(`‘${char}’은(는) CP949로 저장할 수 없는 글자입니다.`); }
 }
 
+/** 파일의 앞 limit바이트. 3.41까지의 서버와 PC는 빈 파일에 416(전체 0바이트)으로 답하는데, 오류가 아니라 빈 내용이다. */
+async function readHead(target: string, limit: number, signal: AbortSignal) {
+  const response = await fetch(contentUrl(target), { signal, headers: { Range: `bytes=0-${limit - 1}` }, cache: "no-store" });
+  const range = response.headers.get("Content-Range") ?? "";
+  if (!response.ok && !(response.status === 416 && range === "bytes */0")) {
+    throw new Error(response.status === 403 ? "이 파일을 읽을 권한이 없습니다." : response.status === 404 ? "파일이 없습니다." : "파일을 읽지 못했습니다.");
+  }
+  return { bytes: new Uint8Array(await response.arrayBuffer()), total: Number(/\/(\d+)$/.exec(range)?.[1] ?? "0"), modified: response.headers.get("X-File-Modified") };
+}
 export async function readTextPreview(target: string, signal: AbortSignal): Promise<string | null> {
-  const response = await fetch(contentUrl(target), { signal, headers: { Range: `bytes=0-${TEXT_PREVIEW_BYTES - 1}` }, cache: "no-store" });
-  if (!response.ok) throw new Error(response.status === 403 ? "이 파일을 읽을 권한이 없습니다." : "파일을 읽지 못했습니다.");
-  return decodeText(new Uint8Array(await response.arrayBuffer()));
+  return decodeText((await readHead(target, TEXT_PREVIEW_BYTES, signal)).bytes);
 }
 
 /** 뷰어 창은 글을 앞 8MB까지 읽는다. 더 큰 파일은 거기까지만 보이고 truncated로 알린다. */
 export const TEXT_VIEWER_BYTES = 8 * 1024 * 1024;
 /** decoded가 null이면 이진 파일이다. modified는 읽은 순간의 수정 시각이라 저장할 때 그 사이 바뀌었는지 보는 데 쓴다. */
 export async function readTextFile(target: string, signal: AbortSignal): Promise<{ decoded: DecodedText | null; truncated: boolean; modified: string | null }> {
-  const response = await fetch(contentUrl(target), { signal, headers: { Range: `bytes=0-${TEXT_VIEWER_BYTES - 1}` }, cache: "no-store" });
-  if (!response.ok) throw new Error(response.status === 403 ? "이 파일을 읽을 권한이 없습니다." : response.status === 404 ? "파일이 없습니다." : "파일을 읽지 못했습니다.");
-  const total = Number(/\/(\d+)$/.exec(response.headers.get("Content-Range") ?? "")?.[1] ?? "0");
-  return { decoded: decodeTextAs(new Uint8Array(await response.arrayBuffer())), truncated: total > TEXT_VIEWER_BYTES, modified: response.headers.get("X-File-Modified") };
+  const { bytes, total, modified } = await readHead(target, TEXT_VIEWER_BYTES, signal);
+  return { decoded: decodeTextAs(bytes), truncated: total > TEXT_VIEWER_BYTES, modified };
 }
 
 /** 저장 실패. code가 FILE_CHANGED면 연 뒤에 다른 곳에서 파일이 바뀐 것이다. */
@@ -467,6 +472,8 @@ export const deleteItems = (paths: string[]) => postJson<DeleteResult>("/api/v1/
 export const copyToSystemClipboard = (paths: string[]) => postJson<ClipboardResult>("/api/v1/files/clipboard", { paths });
 /** parent 폴더에 `새 폴더`(겹치면 `새 폴더 (2)`…)를 만든다. */
 export const createFolder = (parent: string) => postJson<FolderResult>("/api/v1/files/mkdir", { parent });
+/** parent 폴더에 빈 `새 파일`(겹치면 `새 파일 (2)`…)을 만든다. */
+export const createFile = (parent: string) => postJson<FolderResult>("/api/v1/files/mkfile", { parent });
 /** 같은 폴더 안에서 이름만 바꾼다. 서버가 이름을 검사하고 덮어쓰지 않는다. */
 export const renameItem = (target: string, name: string) => postJson<RenameResult>("/api/v1/files/rename", { path: target, name });
 

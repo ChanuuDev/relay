@@ -36,7 +36,7 @@ import { NoticeOutbox } from "../notify/outbox";
 import { CalculatorStore, parseHistoryAction } from "../calculator/calculator.store";
 import { parseBoardAction, parseEventBatch, parseEventFilter, parseTaskBatch, parseTaskFilter, PlannerStore } from "../planner/planner.store";
 import { startHolidaySync, syncLocalHolidays } from "../planner/holidays";
-import { copyToClipboard, deleteItems, fileResponse, listDirectory, searchDirectory, makeFolder, openPath, pasteItems, places, renameItem, saveFile, statPath, systemLauncher, systemRemover, type FileClipboardWriter, type Launcher, type Remover } from "../files/files.service";
+import { copyToClipboard, deleteItems, fileResponse, listDirectory, searchDirectory, makeFile, makeFolder, openPath, pasteItems, places, renameItem, saveFile, statPath, systemLauncher, systemRemover, type FileClipboardWriter, type Launcher, type Remover } from "../files/files.service";
 import { api, parseAction } from "./api";
 import { assets, buildId, mermaidFrameHtml, pageFor } from "./assets";
 import { FULL_SCREEN_PATH, isFullScreen } from "./full-screen";
@@ -65,10 +65,11 @@ export const FILES_DELETE_PATH = "/api/v1/files/delete";
 export const FILES_STAT_PATH = "/api/v1/files/stat";
 export const FILES_SAVE_PATH = "/api/v1/files/save";
 export const FILES_MKDIR_PATH = "/api/v1/files/mkdir";
+export const FILES_MKFILE_PATH = "/api/v1/files/mkfile";
 export const FILES_RENAME_PATH = "/api/v1/files/rename";
 export const FILES_CLIPBOARD_PATH = "/api/v1/files/clipboard";
-/** 파일 정리(붙여넣기·삭제·새 폴더·이름 바꾸기·클립보드 복사) 경로 */
-const FILES_CHANGE_PATHS = new Set([FILES_PASTE_PATH, FILES_DELETE_PATH, FILES_MKDIR_PATH, FILES_RENAME_PATH, FILES_CLIPBOARD_PATH]);
+/** 파일 정리(붙여넣기·삭제·새 폴더·새 파일·이름 바꾸기·클립보드 복사) 경로 */
+const FILES_CHANGE_PATHS = new Set([FILES_PASTE_PATH, FILES_DELETE_PATH, FILES_MKDIR_PATH, FILES_MKFILE_PATH, FILES_RENAME_PATH, FILES_CLIPBOARD_PATH]);
 /** 파일 탐색기의 쓰기 경로. 모두 같은 출처 JSON POST만 받는다. */
 const FILES_WRITE_PATHS = new Set([FILES_OPEN_PATH, FILES_SAVE_PATH, ...FILES_CHANGE_PATHS]);
 export const CALCULATOR_PATH = "/api/v1/calculator/history";
@@ -88,7 +89,7 @@ export interface Features {
    *  메모에 올리는 파일(그림·PDF)의 형식·한도(GET /api/v1/notes/files)·올리기(POST /api/v1/notes/files)·보기(GET /api/v1/notes/files/:id) */
   notes?: NoteStore;
   /** 로컬 디스크를 읽는 GET /api/v1/files*, 탐색기·기본 앱으로 넘기는 POST /api/v1/files/open, 복사·이동 POST /api/v1/files/paste, 휴지통 이동 POST /api/v1/files/delete,
-   *  새 폴더 POST /api/v1/files/mkdir, 이름 바꾸기 POST /api/v1/files/rename, 시스템 파일 복사 POST /api/v1/files/clipboard, 뷰어 저장 POST /api/v1/files/save.
+   *  새 폴더 POST /api/v1/files/mkdir, 새 파일 POST /api/v1/files/mkfile, 이름 바꾸기 POST /api/v1/files/rename, 시스템 파일 복사 POST /api/v1/files/clipboard, 뷰어 저장 POST /api/v1/files/save.
    *  remove를 주지 않으면 운영체제의 휴지통(Windows)이나 바로 삭제를 쓴다. */
   files?: { launch: Launcher; remove?: Remover; clipboard?: FileClipboardWriter };
   /** 쓰기 연결의 세션 서비스. 목록에서 하는 세션 정리(POST /api/v1/sessions/:id/actions) */
@@ -231,14 +232,14 @@ export function handler(service: SessionService | null, config: Config, { notes,
       return Response.json(openPath(await readBody(request), files!.launch), { headers });
     } catch (error) { return failed(error, "POST"); }
   };
-  /** 복사·잘라내기한 항목 붙여넣기, 휴지통으로 옮기기, 새 폴더, 이름 바꾸기. 열기와 같은 쓰기 검사를 거친다. */
+  /** 복사·잘라내기한 항목 붙여넣기, 휴지통으로 옮기기, 새 폴더, 새 파일, 이름 바꾸기. 열기와 같은 쓰기 검사를 거친다. */
   const writeFiles = async (request: Request, pathname: string) => {
     try {
       checkWrite(request, config.webPort);
       if (new URL(request.url).search) throw new RelayError("INVALID_ARGUMENT", "파일 정리 요청은 query를 받지 않습니다.");
       const body = await readBody(request);
       return Response.json(pathname === FILES_CLIPBOARD_PATH ? await copyToClipboard(body, files!.clipboard)
-        : pathname === FILES_PASTE_PATH ? pasteItems(body) : pathname === FILES_MKDIR_PATH ? makeFolder(body)
+        : pathname === FILES_PASTE_PATH ? pasteItems(body) : pathname === FILES_MKDIR_PATH ? makeFolder(body) : pathname === FILES_MKFILE_PATH ? makeFile(body)
         : pathname === FILES_RENAME_PATH ? renameItem(body) : deleteItems(body, files!.remove ?? systemRemover), { headers });
     } catch (error) { return failed(error, "POST"); }
   };

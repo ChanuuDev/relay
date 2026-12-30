@@ -335,6 +335,51 @@ test("채팅 파일 트리는 스페이스 안에서 검색하고 복사·이름
   expect(errors).toEqual([]);
 });
 
+test("채팅 파일 트리에서 새 파일을 만들어 이름을 짓고, 빈 파일을 열어 바로 적는다", async ({ page }) => {
+  const root = path.join(env.dir, "새 작업");
+  mkdirSync(path.join(root, "문서"), { recursive: true });
+  await api("/api/v1/chats/spaces", { name: "새 작업", workDir: root, workDirName: null, bots: [] });
+  await page.setViewportSize({ width: 1380, height: 840 });
+  const { chat, errors } = await open(page);
+  const maximize = chat.getByRole("button", { name: /최대화/ }).first();
+  if (await maximize.isVisible()) await maximize.click();
+  await chat.getByRole("button", { name: "새 작업 스페이스에서 새 채팅" }).click();
+  const panel = chat.getByRole("complementary", { name: "스페이스 파일" });
+  const row = (name: string) => panel.getByRole("button", { name, exact: true });
+  const edit = panel.getByRole("textbox", { name: /새 이름/ });
+  // 접힌 폴더에서 만들면 그 폴더가 펼쳐지고 이름 칸이 뜬다.
+  await row("문서").click({ button: "right" });
+  await shot(page, "chat-files-new-menu");
+  await page.getByRole("menuitem", { name: "새 파일", exact: true }).click();
+  await expect(edit).toHaveValue("새 파일");
+  await expect(edit).toBeFocused();
+  await shot(page, "chat-files-new-name");
+  await page.keyboard.type("AGENTS.md");
+  await page.keyboard.press("Enter");
+  await expect(row("AGENTS.md")).toBeVisible();
+  const target = path.join(root, "문서", "AGENTS.md");
+  expect(readFileSync(target, "utf8")).toBe("");
+  // 빈 곳에서 만들면 작업 폴더에 생기고, Esc로 그만두면 `새 파일`로 남는다.
+  await panel.locator(".chat-files-tree").click({ button: "right", position: { x: 120, y: 420 } });
+  await page.getByRole("menuitem", { name: "새 파일", exact: true }).click();
+  await expect(edit).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row("새 파일")).toBeVisible();
+  expect(existsSync(path.join(root, "새 파일"))).toBe(true);
+  await row("AGENTS.md").dblclick();
+  const viewer = page.locator('.window[data-window="viewer"]');
+  await expect(viewer.locator(".viewer-status")).toContainText("줄 0 · 글자 0");
+  await expect(viewer.getByRole("alert")).toHaveCount(0);
+  await viewer.getByRole("button", { name: "편집", exact: true }).click();
+  await viewer.locator(".viewer-document").getByRole("textbox").click();
+  await page.keyboard.type("# 지침");
+  await shot(page, "chat-files-empty-edit");
+  await page.keyboard.press("Control+s");
+  await expect(viewer.getByRole("status")).toContainText("저장했습니다.");
+  expect(readFileSync(target, "utf8")).toBe("# 지침");
+  expect(errors).toEqual([]);
+});
+
 test("다른 PC의 스페이스는 PC 이름과 파일을 그대로 보이고, 꺼져 있으면 까닭을 알린다", async ({ page }) => {
   const root = path.join(env.dir, "다른 PC 작업");
   mkdirSync(path.join(root, "문서"), { recursive: true });

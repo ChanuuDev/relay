@@ -74,6 +74,10 @@ describe("원격 파일 API (지정 폴더 안에서만)", () => {
     expect((await t.post("/api/v1/files/mkdir", { parent: "/" }).expect(200)).body.name).toBe("새 폴더 (2)");
     expect((await t.post("/api/v1/files/mkdir", { parent: "/", name: ".trash" })).status).toBe(403);
     expect((await t.post("/api/v1/files/mkdir", { parent: "/", name: "a:b" })).body.error.code).toBe("INVALID_NAME");
+    expect((await t.post("/api/v1/files/mkfile", { parent: "/문서", name: "AGENTS.md" }).expect(200)).body).toEqual({ schemaVersion: 1, path: "/문서/AGENTS.md", name: "AGENTS.md" });
+    expect((await t.get("/api/v1/files/content?path=/문서/AGENTS.md").set("Range", "bytes=0-99").expect(200)).headers["content-length"]).toBe("0");
+    expect((await t.post("/api/v1/files/mkfile", { parent: "/문서", name: "a.txt" })).body.error.code).toBe("FILE_EXISTS");
+    expect((await t.post("/api/v1/files/mkfile", { parent: "/", name: ".trash" })).status).toBe(403);
     const renamed = (await t.post("/api/v1/files/rename", { path: "/새 폴더 (2)", name: "자료" }).expect(200)).body;
     expect(renamed).toMatchObject({ from: "/새 폴더 (2)", to: "/자료" });
     expect((await t.post("/api/v1/files/rename", { path: "/자료", name: "새 폴더" })).body.error.code).toBe("FILE_EXISTS");

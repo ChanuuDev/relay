@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { handler } from "../src/web/server";
 import { byteRange, copyName, crumbsOf, newFolderName } from "../src/files/files.service";
-import { decodeTextAs, encodeText } from "../src/web/lib/files";
+import { decodeTextAs, encodeText, readTextFile } from "../src/web/lib/files";
 import { fixture } from "./helpers";
 import { RelayError } from "../src/errors";
 
@@ -313,6 +313,36 @@ describe("File explorer API", () => {
     expect((await request("/api/v1/files/rename")).status).toBe(405);
     expect((await request("/api/v1/files/mkdir")).status).toBe(405);
     expect(existsSync(path.join(disk, "새 폴더 (3)"))).toBe(false);
+  });
+
+  test("mkfile makes an empty file that reads as empty and can be written, without overwriting", async () => {
+    const parent = path.join(disk, "폴더 하나");
+    const first = await (await post("/api/v1/files/mkfile", { parent })).json();
+    expect(first).toEqual({ schemaVersion: 1, path: path.join(parent, "새 파일"), name: "새 파일" });
+    expect((await (await post("/api/v1/files/mkfile", { parent })).json()).name).toBe("새 파일 (2)");
+    const target = path.join(parent, "AGENTS.md");
+    expect((await post("/api/v1/files/mkfile", { parent, name: "AGENTS.md" })).status).toBe(200);
+    expect(statSync(target).size).toBe(0);
+    // 앞부분만 달라고 해도 빈 파일은 오류가 아니라 빈 내용이고, 수정 시각이 함께 와 바로 저장할 수 있다.
+    const empty = await request("/api/v1/files/content?path=" + encodeURIComponent(target), { headers: { range: "bytes=0-99" } });
+    expect([empty.status, await empty.text()]).toEqual([200, ""]);
+    const saved = await post("/api/v1/files/save", { path: target, data: Buffer.from("# 지침").toString("base64"), modified: empty.headers.get("x-file-modified") });
+    expect(saved.status).toBe(200);
+    expect((await post("/api/v1/files/mkfile", { parent, name: "AGENTS.md" })).status).toBe(409);
+    expect(readFileSync(target, "utf8")).toBe("# 지침");
+    expect((await post("/api/v1/files/mkfile", { parent, name: "a?b" })).status).toBe(400);
+    expect((await post("/api/v1/files/mkfile", { parent }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+  });
+
+  test("an empty file from an older server or PC still opens as empty text", async () => {
+    const modified = "2026-12-30T12:30:00.000Z";
+    const answer = (range: string) => (async () => new Response(null, { status: 416, headers: { "Content-Range": range, "X-File-Modified": modified } })) as unknown as typeof fetch;
+    const fetching = spyOn(globalThis, "fetch").mockImplementation(answer("bytes */0"));
+    try {
+      expect(await readTextFile("C:\\AGENTS.md", new AbortController().signal)).toEqual({ decoded: { text: "", encoding: "utf-8", exact: true }, truncated: false, modified });
+      fetching.mockImplementation(answer("bytes */9"));
+      await expect(readTextFile("C:\\AGENTS.md", new AbortController().signal)).rejects.toThrow("파일을 읽지 못했습니다.");
+    } finally { fetching.mockRestore(); }
   });
 
   test("new folder name helper", () => {

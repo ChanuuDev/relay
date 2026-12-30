@@ -8,7 +8,7 @@ import { marksOf, pathKey, useGitGlance } from "../../lib/git";
 import { CHANGES } from "../../lib/git-rows";
 import { useSpaceFolder } from "../../lib/pcs";
 import {
-  barePath, createFolder, fileType, getJson, listUrl, parentOf, sortEntries, systemLinked, useFiles, viewerKind,
+  barePath, createFile, createFolder, fileType, getJson, listUrl, parentOf, sortEntries, systemLinked, useFiles, viewerKind,
   type FileEntry, type Listing, type Places,
 } from "../../lib/files";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
@@ -192,14 +192,16 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
     for (let at: string | null = path; at && at !== root; at = parentOf(at)) next.add(at);
     setExpanded(next);
   }
-  async function newFolder(parent: string) {
+  /** 만들고 나면 그 자리에서 이름을 묻는다. 파일은 확장자까지 함께 적는다. */
+  async function newItem(parent: string, create: typeof createFolder) {
     actions.setBusy(true);
     try {
-      const made = await createFolder(parent);
+      const made = await create(parent);
       await client.invalidateQueries({ queryKey: ["files", "list", parent] });
+      void client.invalidateQueries({ queryKey: ["git", "status"] });
       reveal(parent);
       setRenaming(made.path);
-    } catch (error) { say(error instanceof Error ? error.message : "새 폴더를 만들지 못했습니다.", "error"); }
+    } catch (error) { say(error instanceof Error ? error.message : "만들지 못했습니다.", "error"); }
     finally { actions.setBusy(false); }
   }
   function showMenu(event: MouseEvent<HTMLElement>, entry: FileEntry | null) {
@@ -247,7 +249,8 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
     }
     if (folder) {
       item("paste", "붙여넣기", async () => { await actions.paste(path); reveal(path); }, !clipboard || busy || entry?.link);
-      item("new", "새 폴더", () => newFolder(path), busy || entry?.link);
+      item("new", "새 폴더", () => newItem(path, createFolder), busy || entry?.link);
+      item("new-file", "새 파일", () => newItem(path, createFile), busy || entry?.link);
     }
     if (entry) {
       item("rename", "이름 바꾸기", () => setRenaming(path), busy);

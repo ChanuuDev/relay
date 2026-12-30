@@ -35,10 +35,10 @@ export const MAX_SAVE_BYTES = 16 * 1024 * 1024;
 /** 원격 폴더에 올리는 파일 하나의 상한. */
 export const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
-/** 한 구간 Range(bytes=a-b, a-, -n)만 받는다. 맞지 않으면 null(전체), 범위를 벗어나면 "invalid". */
+/** 한 구간 Range(bytes=a-b, a-, -n)만 받는다. 맞지 않으면 null(전체), 범위를 벗어나면 "invalid". 빈 파일은 잘라 줄 구간이 없으므로 오류로 답하지 않고 전체(빈 내용)를 준다. */
 export function byteRange(header: string | null, size: number): { start: number; end: number } | null | "invalid" {
   const match = header ? /^bytes=(\d*)-(\d*)$/.exec(header.trim()) : null;
-  if (!match || (!match[1] && !match[2])) return null;
+  if (!size || !match || (!match[1] && !match[2])) return null;
   let start: number; let end: number;
   if (!match[1]) { const tail = Number(match[2]); start = Math.max(0, size - tail); end = size - 1; }
   else { start = Number(match[1]); end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1; }
@@ -73,14 +73,17 @@ export function copyName(name: string, taken: (candidate: string) => boolean): s
   throw new RelayError("FILE_ERROR", "붙여넣을 이름을 정하지 못했습니다.", 5, 500);
 }
 
-/** 새 폴더 이름. 탐색기처럼 `새 폴더`, 있으면 `새 폴더 (2)`, `새 폴더 (3)`… */
-export function newFolderName(taken: (candidate: string) => boolean): string {
+function newName(base: string, taken: (candidate: string) => boolean): string {
   for (let index = 1; index < 1000; index += 1) {
-    const candidate = index === 1 ? "새 폴더" : `새 폴더 (${index})`;
+    const candidate = index === 1 ? base : `${base} (${index})`;
     if (!taken(candidate)) return candidate;
   }
-  throw new RelayError("FILE_ERROR", "새 폴더 이름을 정하지 못했습니다.", 5, 500);
+  throw new RelayError("FILE_ERROR", `${base} 이름을 정하지 못했습니다.`, 5, 500);
 }
+/** 새 폴더 이름. 탐색기처럼 `새 폴더`, 있으면 `새 폴더 (2)`, `새 폴더 (3)`… */
+export const newFolderName = (taken: (candidate: string) => boolean) => newName("새 폴더", taken);
+/** 새 파일 이름. 확장자는 이름을 지을 때 함께 적으므로 붙이지 않는다. */
+export const newFileName = (taken: (candidate: string) => boolean) => newName("새 파일", taken);
 
 /** 내려받기 헤더. ASCII가 아닌 이름은 RFC 5987 형식으로 함께 보낸다. */
 export const attachmentName = (name: string) => `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;

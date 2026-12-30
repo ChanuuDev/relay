@@ -3,7 +3,7 @@ import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, read
 import os from "node:os";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { attachmentName, byteRange, copyName as pickCopyName, itemName, MAX_ENTRIES, MAX_SAVE_BYTES, newFolderName as pickFolderName,
+import { attachmentName, byteRange, copyName as pickCopyName, itemName, MAX_ENTRIES, MAX_SAVE_BYTES, newFileName, newFolderName as pickFolderName,
   type ClipboardResult, type Crumb, type DeleteResult, type Failure, type FileEntry, type FileInfo, type FolderResult, type Listing, type OpenAction,
   type PasteResult, type Place, type PlaceId, type Places, type RenameResult, type SaveResult, type Drive, type DriveType } from "@relay/core";
 import { RelayError } from "../errors";
@@ -290,7 +290,8 @@ export function fileResponse(request: Request, url: URL, headers: Record<string,
   const range = byteRange(request.headers.get("range"), size);
   if (range === "invalid") return new Response(null, { status: 416, headers: { ...base, "Content-Range": `bytes */${size}` } });
   const file = Bun.file(target);
-  if (!range) return new Response(file, { headers: base });
+  // Bun.serve는 Bun.file 응답의 Range를 스스로 다시 보고 빈 파일이면 416으로 바꾸므로, 빈 파일은 빈 본문으로 답한다.
+  if (!range) return new Response(size ? file : "", { headers: base });
   return new Response(file.slice(range.start, range.end + 1), { status: 206, headers: { ...base, "Content-Range": `bytes ${range.start}-${range.end}/${size}` } });
 }
 
@@ -462,19 +463,23 @@ export function newFolderName(directory: string, taken = (candidate: string) => 
   return pickFolderName(taken);
 }
 
-/** POST /api/v1/files/mkdir 본문 {parent, name?}. name이 없으면 `새 폴더`(겹치면 번호를 붙임)로 만든다. 같은 이름이 있으면 만들지 않는다. */
-export function makeFolder(body: unknown): FolderResult {
+/** 새 폴더와 새 파일이 함께 쓰는 {parent, name?}. name이 없으면 pick이 정한 이름(겹치면 번호를 붙임)으로 만든다. */
+function makeItem(body: unknown, pick: (directory: string) => string, create: (target: string) => void): FolderResult {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new RelayError("INVALID_ARGUMENT", "{ parent, name } JSON을 보내세요.");
   const { parent: rawParent, name: rawName, ...rest } = body as Record<string, unknown>;
   if (Object.keys(rest).length) throw new RelayError("INVALID_ARGUMENT", `허용하지 않는 키: ${Object.keys(rest).join(", ")}`);
   const parent = localPath(rawParent);
-  try { if (!statSync(parent).isDirectory()) throw new RelayError("NOT_A_DIRECTORY", "새 폴더를 만들 곳은 폴더여야 합니다.", 2, 400); }
+  try { if (!statSync(parent).isDirectory()) throw new RelayError("NOT_A_DIRECTORY", "새 항목을 만들 곳은 폴더여야 합니다.", 2, 400); }
   catch (error) { throw fsError(error); }
-  const name = rawName === undefined ? newFolderName(parent) : itemName(rawName);
+  const name = rawName === undefined ? pick(parent) : itemName(rawName);
   const target = path.join(parent, name);
-  try { mkdirSync(target); } catch (error) { throw changeError(error); }
+  try { create(target); } catch (error) { throw changeError(error); }
   return { schemaVersion: 1, path: target, name };
 }
+/** POST /api/v1/files/mkdir. 같은 이름이 있으면 만들지 않는다. */
+export const makeFolder = (body: unknown) => makeItem(body, (directory) => newFolderName(directory), (target) => mkdirSync(target));
+/** POST /api/v1/files/mkfile. 빈 파일을 만들며, 같은 이름이 있으면 덮어쓰지 않는다. */
+export const makeFile = (body: unknown) => makeItem(body, (directory) => newFileName((name) => existsSync(path.join(directory, name))), (target) => writeFileSync(target, "", { flag: "wx" }));
 
 /** POST /api/v1/files/rename 본문 {path, name}. 같은 폴더 안에서 이름만 바꾸고 덮어쓰지 않는다. 대소문자만 바꾸는 것은 된다. */
 export function renameItem(body: unknown): RenameResult {

@@ -30,6 +30,7 @@ test("PC 중계 요청을 로컬 파일 API와 같은 함수로 처리한다: �
   expect(part.headers.get("content-security-policy")).toContain("sandbox");
   const made = await executeJob(job("POST", "/api/v1/files/mkdir", {}, { body: JSON.stringify({ parent: dir }) }));
   expect(made.status).toBe(200);
+  expect(await (await executeJob(job("POST", "/api/v1/files/mkfile", {}, { body: JSON.stringify({ parent: dir, name: "AGENTS.md" }) }))).json()).toMatchObject({ path: path.join(dir, "AGENTS.md") });
   expect((await (await executeJob(job("GET", "/api/v1/files/places"))).json() as { drives: unknown[] }).drives.length).toBeGreaterThan(0);
 });
 

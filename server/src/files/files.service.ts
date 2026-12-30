@@ -6,7 +6,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { Readable } from "node:stream";
 import {
-  attachmentName, byteRange, copyName, itemName, MAX_ENTRIES, MAX_FILE_BATCH, MAX_SAVE_BYTES, MAX_UPLOAD_BYTES, newFolderName, RelayError,
+  attachmentName, byteRange, copyName, itemName, MAX_ENTRIES, MAX_FILE_BATCH, MAX_SAVE_BYTES, MAX_UPLOAD_BYTES, newFileName, newFolderName, RelayError,
   type Crumb, type DeleteResult, type Failure, type FileEntry, type FileInfo, type FolderResult, type Listing, type PasteResult, type Places,
   type RenameResult, type SaveResult, type UploadResult,
 } from "@relay/core";
@@ -239,14 +239,17 @@ export class FilesService {
     return { schemaVersion: 1, path: target.virtual, size: after.size, modified: after.mtime.toISOString() };
   }
 
-  mkdir(body: unknown): FolderResult {
+  mkdir(body: unknown): FolderResult { return this.make(body, newFolderName, (target) => mkdirSync(target)); }
+  /** 빈 파일을 만든다. 같은 이름이 있으면 덮어쓰지 않는다. */
+  mkfile(body: unknown): FolderResult { return this.make(body, newFileName, (target) => writeFileSync(target, "", { flag: "wx" })); }
+  private make(body: unknown, pick: typeof newFolderName, create: (target: string) => void): FolderResult {
     const value = this.object(body, "{ parent, name? }", ["parent", "name"]);
     const parent = this.resolve(value.parent);
-    try { if (!statSync(parent.real).isDirectory()) throw new RelayError("NOT_A_DIRECTORY", "새 폴더를 만들 곳은 폴더여야 합니다.", 2, 400); }
+    try { if (!statSync(parent.real).isDirectory()) throw new RelayError("NOT_A_DIRECTORY", "새 항목을 만들 곳은 폴더여야 합니다.", 2, 400); }
     catch (error) { throw fsError(error); }
-    const name = value.name === undefined ? newFolderName((candidate) => existsSync(path.join(parent.real, candidate))) : itemName(value.name);
+    const name = value.name === undefined ? pick((candidate) => existsSync(path.join(parent.real, candidate))) : itemName(value.name);
     if (parent.virtual === "/" && name === TRASH) throw escaped();
-    try { mkdirSync(path.join(parent.real, name)); } catch (error) { throw fsError(error); }
+    try { create(path.join(parent.real, name)); } catch (error) { throw fsError(error); }
     return { schemaVersion: 1, path: path.posix.join(parent.virtual, name), name };
   }
 
