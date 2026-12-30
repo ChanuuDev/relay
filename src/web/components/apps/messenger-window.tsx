@@ -24,7 +24,7 @@ import { useSoleHost } from "../../lib/sole-host";
 import { touchScreen } from "../../lib/touch";
 import { Heading, useMobileApp } from "../../mobile/slots";
 import { BotProfile } from "./bot-profile";
-import { AttachMenu, AttachmentChips, uploadFilesOf } from "./chat-attach";
+import { AttachMenu, AttachmentChips, DraftAttachments, uploadFilesOf } from "./chat-attach";
 import { agoOf, useBotDialog } from "./chat-bots";
 import { BotSettingsDialog } from "./chat-bot-settings";
 import { useComposer, useFileDrop } from "./chat-composer";
@@ -249,10 +249,7 @@ function RoomMain({ onBack }: { onBack: () => void }) {
         <strong>{topic.state === "done" ? "종료된 주제" : "이 주제만 보는 중"}</strong>
         <button type="button" onClick={() => viewTopic(null)}>전체 대화 보기</button>
       </div>}
-      {!detail && failed ? null : <RoomStage room={room} detail={detail} topic={topic}>
-        <RoomNotice />
-        {topic?.state !== "done" && <RoomComposer key={room.id} room={room} detail={detail} agenda={current} failed={failed} />}
-      </RoomStage>}
+      {!detail && failed ? null : <RoomStage room={room} detail={detail} topic={topic} agenda={current} failed={failed} />}
     </ReplyVia.Provider>
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
     <RoomSchedulesDialog room={room} open={scheduling} onClose={() => setScheduling(false)} />
@@ -577,13 +574,14 @@ const replyOf = (message: ChatRoomMessage): ChatMessage => ({
   ...(message.turnId ? { turnId: message.turnId } : {}), engine: message.engine ?? null, observedModel: message.observedModel ?? null, botId: message.botId ?? null, botName: message.botName ?? null,
 });
 
-function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; room: ChatRoom; detail: ChatRoomDetail | undefined; children: ReactNode }) {
+function RoomStage({ room, detail, topic, agenda, failed }: { topic?: ChatRoomAgenda; room: ChatRoom; detail: ChatRoomDetail | undefined; agenda: ChatRoomAgenda | null; failed: boolean }) {
   const messages = useMemo(() => {
     const all = detail?.messages ?? [];
     return topic ? all.filter((message) => message.agendaId === topic.id) : all;
   }, [detail?.messages, topic]);
   const timeline = useMemo(() => roomTimeline(messages), [messages]);
   const { agents, current } = useMemo(() => roomAgents(messages), [messages]);
+  const agentBar = <RoomAgentBar key={topic?.id ?? room.id} agents={current} />;
   const agendas = detail?.agendas ?? [];
   const numbers = useMemo(() => new Map(agendas.map((agenda) => [agenda.id, agenda.number])), [agendas]);
   const engines = useMemo(() => new Map(room.bots.map((bot) => [bot.botId, bot.engine])), [room.bots]);
@@ -647,7 +645,10 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
     </div>
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
     <ChatJump view={view} />
-    <div className="chat-dock" ref={view.dock}><RoomAgentBar key={topic?.id ?? room.id} agents={current} />{children}</div>
+    <div className="chat-dock" ref={view.dock}>
+      <RoomNotice />
+      {topic?.state === "done" ? agentBar : <RoomComposer key={room.id} room={room} detail={detail} agenda={agenda} failed={failed}>{agentBar}</RoomComposer>}
+    </div>
   </div>;
 }
 
@@ -673,7 +674,7 @@ function mentionMarks(text: string, bots: readonly ChatRoomBot[]): ChatMark[] {
 /** 보내기를 눌러도 초점을 입력 칸에 두어, 이어 말할 때 휴대폰 키보드가 내려갔다 올라오지 않게 한다. */
 const keepKeyboard = (event: React.MouseEvent) => event.preventDefault();
 
-function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail: ChatRoomDetail | undefined; agenda: ChatRoomAgenda | null; failed: boolean }) {
+function RoomComposer({ room, detail, agenda, failed, children }: { room: ChatRoom; detail: ChatRoomDetail | undefined; agenda: ChatRoomAgenda | null; failed: boolean; children: ReactNode }) {
   const key = draftKey(room.id);
   const [text, setText] = useState(() => drafts.get(key)?.text ?? "");
   const [chosen, setPicked] = useState<string[]>(() => drafts.get(key)?.to ?? []);
@@ -784,9 +785,7 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
     : receivers.length > 1 ? `${receivers[0]!.name} 외 ${receivers.length - 1}` : receivers[0]!.name;
   const placeholder = blocked ? "받을 봇을 골라 주세요" : waiting ? "답변을 기다리는 중…" : steering && !otherAgenda ? "하던 일에 말 더하기" : "방에 보낼 말";
   return <form className="chat-composer msgr-composer" onSubmit={(event) => void submit(event)}>
-    <div className="chat-composer-top">
-      <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
-    </div>
+    <DraftAttachments items={attachments} pending={uploading} onRemove={toggle} draftKey={key} />
     {problem && <div role="alert" className="chat-notice"><TriangleAlert aria-hidden="true" /><span>{problem}</span>
       {changed && <button type="button" className="chat-route-scope" onClick={() => setConfirmed(destination)}>현재 대상으로 변경</button>}
     </div>}
@@ -794,6 +793,7 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
       <p className="chat-route-warn"><TriangleAlert aria-hidden="true" /><span>{room.hostIssue} 지목한 봇에게는 보낼 수 있습니다.</span></p>
       <button type="button" className="chat-route-scope" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}>대화방 설정</button>
     </div>}
+    {children}
     <div className="chat-input">
       {trigger && options.length > 0 && <div className="chat-complete msgr-mention material-menu" onMouseDown={(event) => event.preventDefault()}>
         <div className="chat-complete-head"><AtSign aria-hidden="true" /><strong>봇 지목</strong><span className="chat-complete-where">지목한 봇이 이 말을 받습니다</span></div>

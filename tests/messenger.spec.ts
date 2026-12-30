@@ -571,12 +571,16 @@ test("매니저가 일을 맡기고 봇이 검토를 요청하면 누가 누구�
   // 매니저는 돌아온 결과를 읽고 답한다.
   expect(reported.messages.at(-1)!.text).toContain("맡은 일을 끝냈습니다");
   const agents = page.getByRole("dialog", { name: /서브에이전트/ });
+  await app.locator('.msgr-composer input[type="file"]').setInputFiles({ name: "검토.txt", mimeType: "text/plain", buffer: Buffer.from("재시도") });
+  await expect(app.locator(".chat-composer-top .chat-chip")).toHaveText("검토.txt");
+  await expect(app.locator(".chat-composer-top ~ .subagent-slot + .chat-input")).toBeVisible();
   await app.locator(".subagent-bar").click();
   await expect(agents.locator('.subagent-message[data-kind="request"]')).toContainText("결제 재시도 로직을 고쳐 줘");
   await expect(agents.locator('.subagent-message[data-kind="note"]').last()).toContainText(reported.messages.find(m => m.botId === dev.id && m.role === "bot")!.text);
   await shot(agents, "subagent-messenger");
   await page.keyboard.press("Escape");
   await expect(agents).toHaveCount(0);
+  await app.getByRole("button", { name: "검토.txt 빼기" }).click();
 
   // 참여 봇은 일을 맡기지 못하고, 묻거나 검토를 요청한다. 답은 기다렸다가 그 자리에서 받는다.
   const work = reported.messages.find((message) => message.role === "bot" && message.botId === dev.id)!;

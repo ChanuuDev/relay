@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { openSketch } from "./sketch";
 import { Popover } from "radix-ui";
 import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, History, Image as ImageIcon, MessagesSquare, Paperclip, PencilRuler, Plus, Search, Star, Upload, Workflow, X, type LucideIcon } from "lucide-react";
@@ -93,13 +93,75 @@ export function openAttachment(item: ChatAttachment, draft?: string | null, devi
   if (item.kind === "directory") openLocalFolder(item.path); else openLocalFile(item.path, item.name, item.size ?? null);
 }
 
+/** 입력창의 첨부는 한 줄만 쓴다. 접힌 항목도 원래 폭을 유지해 창 크기나 글꼴이 바뀌면 다시 셀 수 있다. */
+export function DraftAttachments({ items, pending, onRemove, draftKey }: {
+  items: ChatAttachment[]; pending: number; onRemove: (item: ChatAttachment) => void; draftKey: string;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(items.length);
+  const [open, setOpen] = useState(false);
+  const extra = Math.max(0, items.length - visible);
+  useLayoutEffect(() => {
+    const box = row.current, button = more.current;
+    if (!box || !button) return;
+    const chips = Array.from(box.querySelectorAll<HTMLElement>(".chat-chip"));
+    const uploading = pending ? chips.pop() : undefined;
+    const width = (el: HTMLElement) => parseFloat(getComputedStyle(el).width);
+    const measure = () => {
+      const gap = parseFloat(getComputedStyle(box).columnGap);
+      const room = width(box) - (uploading ? width(uploading) + gap : 0);
+      const withMore = room - gap - width(button);
+      let used = -gap;
+      let count = 0;
+      for (const chip of chips) {
+        used += gap + width(chip);
+        if (used <= withMore) count++;
+      }
+      setVisible(used <= room ? chips.length : Math.max(uploading ? 0 : 1, count));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    for (const el of [box, button, ...chips]) watch.observe(el);
+    if (uploading) watch.observe(uploading);
+    return () => watch.disconnect();
+  }, [items, pending]);
+  useLayoutEffect(() => { if (!extra) setOpen(false); }, [extra]);
+  if (!items.length && !pending) return null;
+  return <div ref={row} className="chat-composer-top">
+    <AttachmentChips items={items} pending={pending} onRemove={onRemove} limit={visible} draftKey={draftKey} />
+    <Popover.Root open={open && extra > 0} onOpenChange={setOpen}>
+      <Popover.Trigger ref={more} type="button" className="chat-chip-more" data-folded={!extra || undefined}
+        aria-label={`첨부 ${extra}개 더 보기`}>{extra}+</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className="chat-attach chat-chip-popover material-menu" aria-label="추가 첨부" side="top" align="end" sideOffset={8} collisionPadding={12}>
+          <div className="chat-attach-panel">
+            <div className="chat-attach-head">
+              <strong>추가 첨부</strong><span className="chat-attach-count">{extra}개</span>
+              <Popover.Close className="chat-pick-up" aria-label="첨부 목록 닫기"><X aria-hidden="true" /></Popover.Close>
+            </div>
+            <AttachmentChips items={items.slice(visible)} onRemove={onRemove} draftKey={draftKey} onOpen={() => setOpen(false)} />
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  </div>;
+}
+
 /** 첨부 칩. onRemove가 있으면 보내기 전의 칩(빼기 단추), 없으면 보낸 말에 붙은 칩이다. */
-export function AttachmentChips({ items, deviceId, onRemove, pending = 0 }: { items: ChatAttachment[]; deviceId?: string; onRemove?: (item: ChatAttachment) => void; pending?: number }): ReactNode {
+export function AttachmentChips({ items, deviceId, onRemove, pending = 0, limit = items.length, draftKey, onOpen }: {
+  items: ChatAttachment[]; deviceId?: string; onRemove?: (item: ChatAttachment) => void; pending?: number;
+  limit?: number; draftKey?: string; onOpen?: () => void;
+}): ReactNode {
   const [menu, setMenu] = useState<{ item: ChatAttachment; anchor: HTMLElement; left: number; top: number } | null>(null);
   if (!items.length && !pending) return null;
-  const draft = (anchor: HTMLElement) => anchor.closest(".chat-layout") ? draftKeyOf(useChat.getState().view) : null;
+  const draft = (anchor: HTMLElement) => draftKey ?? (anchor.closest(".chat-layout") ? draftKeyOf(useChat.getState().view) : null);
+  const open = (item: ChatAttachment, anchor: HTMLElement) => {
+    onOpen?.();
+    openAttachment(item, draft(anchor), deviceId);
+  };
   return <ul className="chat-chips" aria-label="첨부">
-    {items.map((item) => {
+    {items.map((item, index) => {
       const Icon = ATTACHMENT_ICONS[item.kind];
       const picture = uploadUrl(item);
       const detail = item.kind === "session" ? `${item.provider} · ${item.id}` : item.kind === "chat" ? item.name : item.path ?? item.id ?? item.name;
@@ -107,9 +169,10 @@ export function AttachmentChips({ items, deviceId, onRemove, pending = 0 }: { it
         {picture ? <img className="chat-chip-thumb" src={picture} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
         <span className="chat-chip-name">{item.name}</span>
       </>;
-      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} data-tooltip={`${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
+      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} data-folded={index >= limit || undefined}
+        data-tooltip={onOpen ? undefined : `${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
         <button type="button" className="chat-chip-open" aria-label={`${ATTACHMENT_LABELS[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`}
-          onClick={(e) => openAttachment(item, draft(e.currentTarget), deviceId)}
+          onClick={(e) => open(item, e.currentTarget)}
           onContextMenu={(event) => {
             if (document.documentElement.hasAttribute("data-mobile-shell")) return;
             event.preventDefault();
@@ -125,7 +188,7 @@ export function AttachmentChips({ items, deviceId, onRemove, pending = 0 }: { it
     })}
     {pending > 0 && <li className="chat-chip" data-kind="pending" role="status"><span className="chat-chip-spin" aria-hidden="true" /><span className="chat-chip-name">올리는 중{pending > 1 ? ` ${pending}개` : ""}</span></li>}
     {menu && <AttachmentMenu item={menu.item} anchor={menu.anchor} position={menu} deviceId={deviceId}
-      open={() => openAttachment(menu.item, draft(menu.anchor), deviceId)} close={() => setMenu(null)} />}
+      open={() => open(menu.item, menu.anchor)} close={() => setMenu(null)} />}
   </ul>;
 }
 

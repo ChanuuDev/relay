@@ -4601,10 +4601,28 @@ form.files-path { flex: 1; min-width: 0; }
 /* 첨부 칩(보낸 말 위, 입력창 위). 누르면 메모 창이나 뷰어 창으로 연다. */
 .chat-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; max-width: 100%; }
 .chat-msg[data-role="user"] .chat-chips { justify-content: flex-end; }
-.chat-composer-top { display: flex; align-items: flex-end; gap: 12px; padding: 0 2px 2px; }
-.chat-composer-top:empty { display: none; }
-.chat-composer-top > .chat-chips { flex: 1; min-width: 0; }
-.chat-composer-top .chat-chip { height: 30px; border-radius: 11px; background: var(--float-fill); border: 1px solid var(--float-edge); backdrop-filter: var(--float-blur); }
+.chat-composer-top { position: relative; display: flex; align-items: center; gap: var(--space-6); margin-inline: 2px; padding-bottom: 2px; }
+.chat-composer-top > .chat-chips { min-width: 0; flex-wrap: nowrap; gap: inherit; }
+.chat-composer-top .chat-chip, .chat-chip-more { flex: none; width: max-content; height: 30px; border-radius: 11px; background: var(--float-fill); border: 1px solid var(--float-edge); backdrop-filter: var(--float-blur); }
+.chat-composer-top .chat-chip { max-width: min(260px, 100%); }
+.chat-composer-top [data-folded] { position: absolute; inset: 0 auto auto 0; visibility: hidden; }
+.chat-chip-more { pointer-events: auto; width: max(44px, 3.5em); color: color-mix(in srgb, var(--primary) 45%, var(--foreground)); font-size: var(--fs-12); font-weight: 650; font-variant-numeric: tabular-nums; }
+.chat-chip-more:is(:hover, [data-state="open"]) { background: var(--selected); border-color: var(--primary); }
+.chat-chip-more:active { transform: scale(.95); }
+.chat-chip-popover .chat-attach-head { flex: none; padding-inline: var(--space-14) var(--space-10); border-bottom: 1px solid var(--border); }
+.chat-chip-popover .chat-chips { display: block; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-6) var(--space-6); }
+.chat-chip-popover .chat-chips .chat-chip { display: flex; width: 100%; max-width: none; height: auto; background: transparent; border: none; font-size: var(--fs-12); }
+.chat-chip-popover .chat-chip-open { flex: 1; height: auto; min-height: 38px; padding-block: var(--space-8); gap: var(--space-10); border-radius: var(--radius-lg); }
+.chat-chip-popover .chat-chip-name { white-space: normal; overflow-wrap: anywhere; }
+.chat-chip-popover .chat-chip-remove { width: 36px; height: 36px; border: none; border-radius: var(--radius-lg); align-self: center; }
+.chat-chip-popover :is(.chat-chip-open, .chat-chip-remove, .chat-pick-up):focus-visible, .chat-chip-more:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .chat-chip-popover :is(.chat-chip-open, .chat-chip-remove, .chat-pick-up) { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-chip-more, .chat-chip-popover button { transition: background-color .14s, color .14s, transform .14s; }
+  .chat-composer-top :is(.chat-chip, .chat-chip-more):not([data-folded]) { animation: chat-scrim-in .14s ease-out; }
+}
 /* 입력창 아래: 봇의 권한 · 작업 폴더 · 남은 한도. 바탕 없이 옅은 글자로 두고, 누를 수 있는 것만 올리면 알약이 된다. */
 .chat-composer-foot { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 6px; }
 /* 휴대폰 자판이 뜨면 보내기가 자판 바로 위에 오도록 걷는다. */

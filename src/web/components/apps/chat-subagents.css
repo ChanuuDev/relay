@@ -1,4 +1,4 @@
-.subagent-slot { width: 100%; max-width: 792px; margin: 0 auto; padding: 0 var(--chat-edge) var(--space-8); }
+.chat-dock > .subagent-slot { width: 100%; max-width: 792px; margin: 0 auto; padding: 0 var(--chat-edge) var(--space-8); }
 .subagent-bar, .subagent-history, .subagent-picker button, .subagent-dialog header button {
   display: flex; align-items: center; gap: var(--space-8); color: inherit; cursor: pointer; font-size: var(--fs-12);
   transition: background-color .16s, color .16s, transform .16s;

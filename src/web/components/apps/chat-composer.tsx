@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { create } from "zustand";
 import { ArrowUp, FolderOpen, Square, TriangleAlert } from "lucide-react";
 import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatBotTarget, type ChatContext, type NativeBotEngine, type NativeBotLevel } from "@relay/core";
@@ -14,7 +14,7 @@ import { holdReload } from "../../lib/hold";
 import { routeNow, useRoute, useRouteOf } from "../../lib/chat-route";
 import { AgentSelect, DraftAgentSelect, ModeSelect, RouteStrip } from "./chat-agent-select";
 import { BotSelect } from "./chat-bot-select";
-import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
+import { AttachMenu, DraftAttachments, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
 import { ChatComplete, type CompleteHandle, type CompletePick } from "./chat-complete";
 import { ChatEditor, type ChatEditorHandle } from "./chat-editor";
 import { ComposerMore, ContextRing, EffortSelect, ModelSelect, UsageMeter } from "./chat-meters";
@@ -133,7 +133,8 @@ const noFocus = () => {};
  * open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다.
  * spaceId가 있으면 스페이스의 채팅이다. 질문마다 배치된 봇 가운데 하나를 골라 보낸다(relayBotId는 마지막으로 말을 맡긴 봇이고, 새 채팅에서는 고르기 전까지 null이다).
  */
-export function ChatComposer({ editor, draftKey, botName: _botName, working, open, thread, relayBotId, spaceId, agent, model, effort, context, unsure }: {
+export function ChatComposer({ editor, draftKey, botName: _botName, working, open, thread, relayBotId, spaceId, agent, model, effort, context, unsure, children }: {
+  children: ReactNode;
   editor: RefObject<ChatEditorHandle | null>; draftKey: string; botName: string; working: boolean; open: boolean; thread?: ChatThread; relayBotId: string | null; spaceId?: string | null; agent?: string; context?: ChatContext;
   /** 앞의 답이 어떻게 끝났는지 몰라, 확인하기 전에는 보낼 수 없다. */
   unsure: boolean;
@@ -362,14 +363,13 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
     },
   } : undefined;
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
-    <div className="chat-composer-top">
-      <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
-    </div>
+    <DraftAttachments items={attachments} pending={uploading} onRemove={toggle} draftKey={draftKey} />
     {space?.workDirIssue && <div className="chat-route chat-workdir-issue" role="alert">
       <p className="chat-route-warn"><TriangleAlert aria-hidden="true" /><span>{space.workDirIssue.message}</span></p>
       <button type="button" className="chat-route-scope" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}>스페이스 설정</button>
     </div>}
     {route && threadId && <RouteStrip threadId={threadId} route={route} waiting={elsewhere} missing={missing} botName={pickedName} onClose={focusArea} />}
+    {children}
     {/* 위는 전체 폭의 본문, 아래는 도구다. 어떤 도구를 보이는지는 본문의 폭을 바꾸지 않는다. */}
     <div className="chat-input">
       {trigger && <ChatComplete ref={complete} key={trigger.kind} trigger={trigger} bot={relayBot} listId={listId} typed={() => trigger.end === text.length} onActive={setActiveId}
