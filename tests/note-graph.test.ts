@@ -54,6 +54,14 @@ describe("메모 그래프: 본문 읽기", () => {
     const words = tokenize("서버를 배포에서 회의의 회의 https://example.test/x Qwer1234! user@example.test 550e8400-e29b-41d4-a716-446655440000 The Relay app's notes");
     expect(words).toEqual(["서버", "배포", "회의", "회의", "relay", "app"]);
     expect(tokenize("그리고 있는 것 수 메모")).toEqual([]);
+    expect(tokenize("문의는 first.last@mail.example.test로, (user@example.test) 담당자")).toEqual(["문의", "담당자"]);
+  });
+
+  test("띄어쓰기 없이 길게 이어진 글이 있어도 낱말을 바로 뽑는다", () => {
+    const started = performance.now();
+    expect(tokenize(`서버 ${"a".repeat(200_000)} 배포`)).toEqual(["서버", "배포"]);
+    // 길이의 제곱으로 늘면 수십 초가 걸린다.
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   test("유사도는 함께 쓴 낱말이 둘 이상인 쌍만 낸다", () => {

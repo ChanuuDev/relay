@@ -28,7 +28,8 @@ const NOT_WORDISH = /(?=.*\p{L})(?=.*\p{N})|[!@#$%^&*=+~|\\<>{}]{2,}|[@:]\S/u;
 /** 본문에서 낱말을 뽑는다. 한글은 조사를 떼고 두 글자 이상, 영문은 세 글자 이상(소문자). 주소·코드 주소·ID·비밀번호 같은 덩어리는 버린다. */
 export function tokenize(text: string): string[] {
   const out: string[] = [];
-  const clean = text.replace(IMAGE_PATH, " ").replace(URL_LIKE, " ").replace(UUID, " ").replace(/\S+@\S+\.\S+/g, " ");
+  // 이메일 주소는 아래 NOT_WORDISH가 덩어리마다 거른다. 본문 전체에서 정규식으로 찾으면 띄어쓰기 없이 긴 글(base64를 담은 HTML 등)에서 시간이 길이의 제곱으로 는다.
+  const clean = text.replace(IMAGE_PATH, " ").replace(URL_LIKE, " ").replace(UUID, " ");
   for (const raw of clean.split(/\s+/)) {
     if (!raw || raw.length > 60 || NOT_WORDISH.test(raw)) continue;
     for (const match of raw.matchAll(/\p{Script=Hangul}+|\p{Script=Han}+|[A-Za-z][A-Za-z'’-]*[A-Za-z]/gu)) {
