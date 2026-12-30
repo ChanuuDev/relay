@@ -32,6 +32,7 @@ const session = async (name: string) => (await api<{ items: Array<{ sessionName:
 test("chat-bot: 봇을 만들어 성격·기억·예약을 고치고, 끄고, 지운다", async ({ page }) => {
   const errors = watchErrors(page);
   await openMobile(page); await openLeft(page);
+  await left(page).getByRole("tab", { name: "봇 목록" }).tap();
   await row(left(page), "봇 만들기").first().tap();
   const dialog = page.locator(".planner-dialog.botset");
   await dialog.locator("#botset-name").fill("휴대폰 조수");
@@ -75,6 +76,7 @@ test("chat-space: 스페이스를 만들어 봇을 배치하고, 질문마다 �
   const list = async () => (await api<{ items: Array<{ id: string; spaceId?: string; targetName: string }> }>("/api/v1/chats")).items;
   await openMobile(page); await openLeft(page);
   // 새 스페이스: 이름만 정해도 된다. 만들면 봇 배치부터 묻는다.
+  await left(page).getByRole("tab", { name: "스페이스" }).tap();
   await row(left(page), "새 스페이스").tap();
   const form = page.locator('.chat-space-dialog[data-state="open"]');
   await expect(form).toContainText("비워 두면 봇 기본 설정을 사용합니다");
@@ -128,6 +130,7 @@ test("chat-space: 스페이스를 만들어 봇을 배치하고, 질문마다 �
   await expect.poll(async () => (await list())[0]!.spaceId).toBeUndefined();
   // 왼쪽: 스페이스를 지운다. 대화는 남는다.
   await showLeft(page);
+  await left(page).getByRole("tab", { name: "스페이스" }).tap();
   await row(left(page), "휴대폰 작업 스페이스 설정").tap();
   await form.getByRole("button", { name: "스페이스 지우기" }).tap(); await confirm(page, "지우기");
   await expect.poll(async () => (await spaces()).length).toBe(0);
@@ -140,6 +143,7 @@ test("chat-route: 에이전트를 바꾸면 넘길 내용을 먼저 보이고, �
   const { bot } = await api("/api/v1/bots/native", { name: "Relay", level: "work", ask: true, projectPaths: [] });
   expect(bot.id).toBeTruthy();
   await openMobile(page); await openLeft(page);
+  await left(page).getByRole("tab", { name: "봇 목록" }).tap();
   await row(left(page), "Relay와 새 채팅").tap(); await closed(page);
   const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말"), send = chat.getByRole("button", { name: "보내기", exact: true });
   await input.tap(); await input.fill("DB는 바꾸지 말고 설계만 해 줘"); await send.tap();
@@ -192,6 +196,7 @@ test("chat-question: 봇의 질문에 선택지를 골라 답하고, 직접 적�
   const { bot } = await api("/api/v1/bots/native", { name: "Relay", level: "full", projectPaths: [] });
   expect(bot.id).toBeTruthy();
   await openMobile(page); await openLeft(page);
+  await left(page).getByRole("tab", { name: "봇 목록" }).tap();
   await row(left(page), "Relay와 새 채팅").tap(); await closed(page);
   const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말"), send = chat.getByRole("button", { name: "보내기", exact: true });
   const card = chat.locator('.chat-ask[data-kind="question"]'), reply = chat.locator('.chat-msg[data-role="assistant"]').last();

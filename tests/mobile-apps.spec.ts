@@ -24,6 +24,7 @@ test("chat: 봇과 새 대화를 시작해 보내고, 이름을 바꾸고 고정
   await openMobile(page);
   const chat = appView(page, "chat");
   await openLeft(page);
+  await left(page).getByRole("tab", { name: "봇 목록" }).tap();
   await left(page).getByRole("button", { name: "Relay와 새 채팅" }).tap(); await closed(page);
   const input = chat.getByLabel("보낼 말");
   await input.tap(); await input.fill("`npm test`를 **돌려** 줘");
@@ -45,10 +46,97 @@ test("chat: 봇과 새 대화를 시작해 보내고, 이름을 바꾸고 고정
   await expect.poll(async () => (await api<{ items: Array<{ id: string }> }>("/api/v1/chats")).items.map((item) => item.id)).toEqual([id]);
   await page.keyboard.press("Escape");
   await openLeft(page);
+  await left(page).getByRole("tab", { name: "최근 대화" }).tap();
   await left(page).getByLabel("대화 검색").fill("먼저");
   await left(page).getByRole("button", { name: /먼저 나눈 대화/ }).tap(); await closed(page);
   await expect(chat.locator(".chat-msg")).toHaveCount(2);
   expect(errors).toEqual([]);
+});
+
+test("chat-new: 목록을 탭별로 검색하고 스페이스나 봇을 확정한 뒤에만 새 대화를 연다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const { botId } = await seedChat(page, ["화면 구성 검토"]);
+  await api("/api/v1/chats/spaces", { name: "모바일 작업", bots: [botId] });
+  await api("/api/v1/chats/spaces", { name: "주간 회의", bots: [] });
+  await openMobile(page); await openLeft(page);
+  const side = left(page), chat = appView(page, "chat");
+  const tabs = side.getByRole("tab");
+  await expect(tabs).toHaveText(["최근 대화", "스페이스", "봇 목록"]);
+  await expect(side.getByRole("list", { name: "최근 대화" })).toContainText("화면 구성 검토");
+  await shot(page, "chat-recent");
+  await side.getByLabel("대화 검색").fill("다른 대화");
+  await expect(side).toContainText("찾는 대화가 없습니다.");
+  await side.getByRole("tab", { name: "스페이스" }).tap();
+  await expect(side.getByLabel("스페이스 검색")).toHaveValue("");
+  await side.getByLabel("스페이스 검색").fill("모바일");
+  await expect(side.getByRole("listitem")).toHaveCount(1);
+  await expect(side.getByRole("listitem")).toContainText("모바일 작업");
+  await side.getByRole("tab", { name: "봇 목록" }).tap();
+  await side.getByLabel("봇 검색").fill("없음");
+  await expect(side).toContainText("찾는 봇이 없습니다.");
+  await side.getByLabel("봇 검색").fill("relay");
+  await expect(side.getByRole("button", { name: "Relay와 새 채팅" })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await tabs.evaluateAll((buttons) => buttons.every((b) => b.scrollWidth <= b.clientWidth && b.offsetTop === buttons[0]!.offsetTop))).toBe(true);
+
+  const trigger = side.getByRole("button", { name: "새 대화", exact: true });
+  const dialog = page.getByRole("dialog", { name: "새 대화", exact: true });
+  const start = dialog.getByRole("button", { name: "새 대화", exact: true });
+  // 취소하면 이전 목록과 검색어가 남는다.
+  const relay = dialog.getByRole("radio", { name: /^Relay / });
+  await trigger.tap(); await expect(start).toBeDisabled();
+  await relay.tap();
+  await expect(start).toBeEnabled(); await page.goBack();
+  await expect(dialog).toHaveCount(0); await expect(side.getByLabel("봇 검색")).toHaveValue("relay");
+  await trigger.tap(); await expect(start).toBeDisabled();
+  await relay.tap();
+  await dialog.getByRole("tab", { name: "스페이스" }).tap();
+  await expect(start).toBeDisabled();
+  await dialog.getByRole("radio", { name: /모바일 작업/ }).tap();
+  await expect(start).toBeInViewport();
+  await shot(page, "chat-space-selected");
+  await start.tap(); await closed(page); await expect(dialog).toHaveCount(0);
+  await expect(chat.locator(".chat-welcome")).toContainText("모바일 작업에서 무엇을 할까요?");
+  await expect(chat.getByLabel("보낼 말")).toBeVisible();
+  await shot(page, "chat-space-draft");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLeft(page); await trigger.tap();
+  await dialog.getByRole("tab", { name: "봇", exact: true }).tap();
+  await relay.tap();
+  await shot(page, "chat-bot-selected");
+  await start.tap(); await closed(page); await expect(dialog).toHaveCount(0);
+  await expect(chat.locator(".chat-welcome")).toContainText("Relay에게 무엇을 맡길까요?");
+  await expect(chat.getByLabel("보낼 말")).toBeVisible();
+  await shot(page, "chat-bot-draft");
+  expect((await api("/api/v1/chats")).items).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test("chat-single: 봇이 하나여도 선택 창에서 확인하고 빈 스페이스 목록에서 돌아온다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.setItem("relay-theme", "light"));
+  await seedChat(page, ["모바일 화면 검토"]);
+  const bots = await api("/api/v1/chats/bots");
+  await page.route((url) => url.pathname === "/api/v1/chats/bots", (route) => route.fulfill({ json: {
+    ...bots, items: bots.items.filter((item: { adapterId: string }) => item.adapterId === "native"),
+  } }));
+  await openMobile(page); await openLeft(page);
+  await expect(left(page).getByRole("list", { name: "최근 대화" })).toBeVisible();
+  await shot(page, "chat-recent-light");
+  await left(page).getByRole("button", { name: "새 대화", exact: true }).tap();
+  const dialog = page.getByRole("dialog", { name: "새 대화", exact: true });
+  const start = dialog.getByRole("button", { name: "새 대화", exact: true });
+  await expect(dialog.getByRole("radio")).toHaveCount(1);
+  await expect(start).toBeDisabled();
+  await dialog.getByRole("tab", { name: "스페이스" }).tap();
+  await expect(dialog).toContainText("아직 스페이스가 없습니다.");
+  await dialog.getByRole("tab", { name: "봇" }).tap();
+  await dialog.getByText(/^Relay/).tap();
+  await expect(start).toBeEnabled();
+  await shot(page, "chat-single-light");
+  await dialog.getByRole("button", { name: "새 대화 닫기" }).tap();
+  await expect(left(page).getByRole("tab", { name: "최근 대화" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("chat-queue: 실시간 입력이 없는 Grok은 대기열로 보낸다", async ({ page }) => {

@@ -426,7 +426,8 @@ test("shell: 왼쪽은 현재 앱의 메뉴와 하단 전체 앱·설정을 보�
   const box = (await page.locator(".m-main").boundingBox())!;
   expect(Math.round(box.y + box.height)).toBe(page.viewportSize()!.height);
   await openLeft(page);
-  await expect(left(page).getByRole("heading", { name: "최근 대화" })).toBeVisible();
+  await expect(left(page).getByRole("heading", { name: "채팅" })).toBeVisible();
+  await expect(left(page).getByRole("tab", { name: "최근 대화" })).toHaveAttribute("aria-selected", "true");
   await expect(left(page).getByLabel("대화 검색")).toBeVisible();
   await expect(left(page).getByRole("navigation", { name: "자주 쓰는 앱" })).toHaveCount(0);
   const foot = left(page).getByRole("navigation", { name: "앱 전환" });

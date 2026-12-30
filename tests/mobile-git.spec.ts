@@ -360,6 +360,7 @@ test.describe(() => {
     await api("/api/v1/chats/spaces", { name: "저장소 작업", workDir: root, workDirName: null, bots: [bot.id] });
     await openMobile(page);
     await openLeft(page);
+    await left(page).getByRole("tab", { name: "스페이스" }).tap();
     await left(page).getByRole("button", { name: "저장소 작업 스페이스에서 새 채팅" }).tap();
     await openRight(page);
     const link = right(page).getByRole("button", { name: /^변경 보기/ });

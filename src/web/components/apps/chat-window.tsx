@@ -177,7 +177,7 @@ function ChatApp() {
   if (away && !mobile) return <ChatAway />;
 
   return <>
-    <SplitView name="chat" label="봇 목록" className="chat-layout" data-pane={blank ? "list" : "main"} data-drawer={drawer && !blank ? "" : undefined} collapsed={!blank && !open} defaultWidth={272} minWidth={220} maxWidth={420} minMain={360} mobile={{ title: "최근 대화" }}
+    <SplitView name="chat" label="봇 목록" className="chat-layout" data-pane={blank ? "list" : "main"} data-drawer={drawer && !blank ? "" : undefined} collapsed={!blank && !open} defaultWidth={272} minWidth={220} maxWidth={420} minMain={360} mobile={{ title: "채팅" }}
       side={mobile ? <ChatList /> : <ChatSidebar />} main={away ? <ChatAway /> : <ChatMain />} />
     {hostsSettings && <BotSettingsDialog target={settings} onChanged={(bot, what) => void botChanged(bot, what)}
       onOpenChat={(id) => { useBotDialog.getState().close(); useChat.getState().select(id); }}

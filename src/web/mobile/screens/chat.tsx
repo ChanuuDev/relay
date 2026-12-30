@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { Dialog, Tabs } from "radix-ui";
 import { CalendarDays, ExternalLink, FolderInput, Layers, ListTodo, MessagesSquare, Monitor, Pencil, Pin, Plus, RefreshCw, Search, Settings2, SquarePen, Trash2, Users, X } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, type ChatSpace } from "@relay/core";
 import { canMove, workDirText } from "../../components/apps/chat-spaces";
@@ -21,7 +22,7 @@ import { InfoFacts, InfoHead, InfoList, InfoRow, InfoSection } from "../panel";
 import { Heading, PanelSlot } from "../slots";
 import { eventWhen } from "./calendar";
 
-/* 모바일 채팅. 대화와 입력부는 데스크톱 채팅 창과 같은 것이고(components/apps/chat-window.tsx), 여기에는 왼쪽의 최근 대화와 오른쪽의 대화 정보만 있다. */
+/* 모바일 채팅. 대화와 입력부는 데스크톱 채팅 창과 공유하고, 여기서는 양쪽 패널과 새 대화 선택을 맡는다. */
 
 const useBots = () => {
   const { listed, owned, engines } = useListedBots();
@@ -33,44 +34,76 @@ const makeBot = () => useBotDialog.getState().open({ mode: "create" });
 /** 바로 말을 걸 수 있는 봇. */
 const ready = (bot: ChatBot) => bot.status !== "paused" && bot.status !== "offline";
 
-/** 봇 한 줄: 누르면 새 대화, 톱니는 봇 설정. */
-function BotRow({ bot, missing }: { bot: ChatBot; missing?: boolean }) {
+const botKey = (bot: ChatBot) => `${bot.adapterId}:${bot.id}`;
+
+function BotLabel({ bot, missing }: { bot: ChatBot; missing?: boolean }) {
   const relayBot = bot.adapterId === NATIVE_ADAPTER && !missing;
   const state = missing ? "목록에 없는 봇" : bot.status === "paused" ? (relayBot ? "꺼짐" : "일시 중지") : relayBot && bot.status === "offline" ? "쓸 수 없음" : bot.agent ?? "봇";
+  return <><BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={26} /><span>{bot.name}<small>{state}{bot.deviceName && ` · ${bot.deviceName}`}</small></span></>;
+}
+
+/** 봇 한 줄: 누르면 새 대화, 톱니는 봇 설정. */
+function BotRow({ bot, missing }: { bot: ChatBot; missing?: boolean }) {
   return <li className="m-bot" data-status={bot.status}>
     <button type="button" className="m-row" disabled={missing} aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} onClick={() => useChat.getState().draft(bot)}>
-      <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={26} /><span>{bot.name}<small>{state}{bot.deviceName && ` · ${bot.deviceName}`}</small></span>{!missing && <SquarePen className="m-row-go" aria-hidden="true" />}
+      <BotLabel bot={bot} missing={missing} />{!missing && <SquarePen className="m-row-go" aria-hidden="true" />}
     </button>
-    {relayBot && canConfigureBots && <button type="button" className="m-icon" aria-label={`${bot.name} 설정`} onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
+    {!missing && bot.adapterId === NATIVE_ADAPTER && canConfigureBots && <button type="button" className="m-icon" aria-label={`${bot.name} 설정`} onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
   </li>;
+}
+
+function SpaceLabel({ space }: { space: ChatSpace }) {
+  const placed = space.bots.filter((bot) => !bot.missing).map((bot) => bot.name);
+  return <><Layers aria-hidden="true" /><span>{space.name}<small>{[space.workDirIssue ? "폴더 확인 필요" : space.workDirName, placed.length ? placed.join(" · ") : "배치된 봇 없음"].filter(Boolean).join(" · ")}</small></span></>;
 }
 
 /** 스페이스 한 줄: 누르면 그 스페이스에서 새 대화, 톱니는 스페이스 설정. */
 function SpaceRow({ space }: { space: ChatSpace }) {
-  const placed = space.bots.filter((bot) => !bot.missing).map((bot) => bot.name);
   return <li className="m-bot" data-space={space.id}>
     <button type="button" className="m-row" aria-label={`${space.name} 스페이스에서 새 채팅`} onClick={() => useChat.getState().openSpace(space.id)}>
-      <Layers aria-hidden="true" />
-      <span>{space.name}<small>{[space.workDirIssue ? "폴더 확인 필요" : space.workDirName, placed.length ? placed.join(" · ") : "배치된 봇 없음"].filter(Boolean).join(" · ")}</small></span><SquarePen className="m-row-go" aria-hidden="true" />
+      <SpaceLabel space={space} /><SquarePen className="m-row-go" aria-hidden="true" />
     </button>
     <button type="button" className="m-icon" aria-label={`${space.name} 스페이스 설정`} onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
   </li>;
 }
 
-/** 스페이스 묶음. 스페이스가 없는 저장소에서는 보이지 않는다. */
-function SpaceRows() {
-  const spaced = useSpaces((state) => state.supported === true);
-  const items = useSpaces((state) => state.items);
-  if (!spaced) return null;
-  return <>
-    <div className="m-info-label"><h3>스페이스</h3>
-      <button type="button" className="m-icon" aria-label="새 스페이스" onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button></div>
-    {items.length ? <ul className="m-rows" aria-label="스페이스">{items.map((space) => <SpaceRow key={space.id} space={space} />)}</ul>
-      : <p className="m-info-empty">스페이스로 채팅을 묶고, 질문마다 배치한 봇을 골라 보냅니다.</p>}
-  </>;
+function SpacesEmpty() {
+  const supported = useSpaces((state) => state.supported);
+  return <p className="m-info-empty">{supported === null ? "스페이스를 불러오는 중입니다." : supported ? "아직 스페이스가 없습니다." : "이 저장소에서는 스페이스를 사용할 수 없습니다."}</p>;
 }
 
-/** 왼쪽: 최근 대화와 봇. */
+/** 선택은 창 안에만 둔다. 확정할 때도 현재 목록에 남은 대상만 연다. */
+function NewChatPicker({ initial, spaces, bots, loading }: { initial: string; spaces: ChatSpace[]; bots: ChatBot[]; loading: boolean }) {
+  const [tab, setTab] = useState(initial);
+  const [picked, setPicked] = useState("");
+  const space = tab === "spaces" && spaces.find((item) => item.id === picked);
+  const bot = tab === "bots" && bots.find((item) => botKey(item) === picked && ready(item));
+  function start() {
+    if (space) useChat.getState().openSpace(space.id);
+    else if (bot) useChat.getState().draft(bot);
+  }
+  return <Tabs.Root className="m-list" value={tab} onValueChange={(next) => { setTab(next); setPicked(""); }}>
+    <Tabs.List className="m-switch m-chat-tabs" aria-label="새 대화 대상">
+      <Tabs.Trigger value="spaces">스페이스</Tabs.Trigger>
+      <Tabs.Trigger value="bots">봇</Tabs.Trigger>
+    </Tabs.List>
+    <Tabs.Content value="spaces" className="m-sheet-scroll">
+      {spaces.length ? <ul className="m-rows" aria-label="스페이스">{spaces.map((item) => <li className="m-bot" key={item.id}>
+        <label className="m-row"><SpaceLabel space={item} /><input type="radio" name="chat-target" checked={picked === item.id} onChange={() => setPicked(item.id)} /></label>
+      </li>)}</ul> : <SpacesEmpty />}
+    </Tabs.Content>
+    <Tabs.Content value="bots" className="m-sheet-scroll">
+      {bots.length ? <ul className="m-rows" aria-label="봇">{bots.map((item) => <li className="m-bot" data-status={item.status} key={botKey(item)}>
+        <label className="m-row"><BotLabel bot={item} /><input type="radio" name="chat-target" disabled={!ready(item)} checked={picked === botKey(item)} onChange={() => setPicked(botKey(item))} /></label>
+      </li>)}</ul> : <p className="m-info-empty">{loading ? "봇을 찾는 중입니다." : "대화할 봇이 없습니다."}</p>}
+    </Tabs.Content>
+    <div className="m-sheet-foot"><Dialog.Close asChild>
+      <button type="button" className="m-primary" disabled={!space && !bot} onClick={start}>새 대화</button>
+    </Dialog.Close></div>
+  </Tabs.Root>;
+}
+
+/** 왼쪽: 최근 대화, 스페이스, 봇 목록. */
 export function ChatList() {
   const threads = useChat((state) => state.threads);
   const view = useChat((state) => state.view);
@@ -78,49 +111,73 @@ export function ChatList() {
   const botsLoaded = useChat((state) => state.botsLoaded);
   const pc = useChat((state) => state.pc);
   const { listed, canMake, broken } = useBots();
+  const [tab, setTab] = useState("recent");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
-  const bots = useRef<HTMLHeadingElement>(null);
+  const search = tab === "recent" ? "대화 검색" : tab === "spaces" ? "스페이스 검색" : "봇 검색";
+  const needle = query.trim().toLowerCase();
+  const loading = !botsLoaded || status === "loading";
   const agents = useMemo(() => new Map(listed.map((bot) => [bot.id, bot.agent])), [listed]);
+  const supported = useSpaces((state) => state.supported);
   const spaces = useSpaces((state) => state.items);
   const spaceNames = useMemo(() => new Map(spaces.map((space) => [space.id, space.name])), [spaces]);
   const groups = useMemo(() => groupThreads(listed, threads, botsLoaded), [listed, threads, botsLoaded]);
-  const recent = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return [...threads].sort((a, b) => b.lastMessageAt - a.lastMessageAt).filter((thread) => !needle || `${thread.title}\n${thread.targetName}\n${thread.preview}`.toLowerCase().includes(needle));
-  }, [threads, query]);
-  const open = listed.filter(ready);
+  const ordered = useMemo(() => [...threads].sort((a, b) => b.lastMessageAt - a.lastMessageAt), [threads]);
+  const recent = tab !== "recent" ? [] : needle ? ordered.filter((thread) => `${thread.title}\n${thread.targetName}\n${thread.preview}`.toLowerCase().includes(needle)) : ordered;
+  const visibleSpaces = tab !== "spaces" ? [] : needle ? spaces.filter((space) => space.name.toLowerCase().includes(needle)) : spaces;
+  const visibleBots = tab !== "bots" ? [] : needle ? groups.filter(({ bot }) => bot.name.toLowerCase().includes(needle)) : groups;
 
-  const start = () => { if (open.length === 1) useChat.getState().draft(open[0]!); else if (!listed.length && canMake) makeBot(); else bots.current?.scrollIntoView({ block: "start", behavior: "smooth" }); };
   async function refresh() {
     setRefreshing(true);
     try { await Promise.all([useChat.getState().refreshBots(true), useChat.getState().refresh(), useNativeBots.getState().refresh()]); } finally { setRefreshing(false); }
   }
 
-  return <nav className="m-list" aria-label="최근 대화와 봇">
+  return <Tabs.Root value={tab} onValueChange={(next) => { setTab(next); setQuery(""); }} asChild><nav className="m-list" aria-label="채팅 목록">
     <div className="m-find">
-      <label className="m-search"><Search aria-hidden="true" /><input type="search" value={query} placeholder="대화 검색" aria-label="대화 검색" onChange={(event) => setQuery(event.target.value)} />
+      <label className="m-search"><Search aria-hidden="true" /><input type="search" value={query} placeholder={search} aria-label={search} onChange={(event) => setQuery(event.target.value)} />
         {query && <button type="button" aria-label="검색어 지우기" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>
-      <button type="button" className="m-add" aria-label="새 대화" onClick={start}><SquarePen aria-hidden="true" /></button>
+      <Dialog.Root>
+        <Dialog.Trigger asChild><button type="button" className="m-add" aria-label="새 대화"><SquarePen aria-hidden="true" /></button></Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className="confirm-overlay" />
+          <Dialog.Content className="m-sheet m-chat-new" aria-describedby={undefined}>
+            <div className="m-sheet-head"><div><Dialog.Title>새 대화</Dialog.Title></div>
+              <Dialog.Close asChild><button type="button" className="m-close" aria-label="새 대화 닫기"><X aria-hidden="true" /></button></Dialog.Close></div>
+            <NewChatPicker initial={tab === "recent" ? (spaces.length ? "spaces" : "bots") : tab} spaces={spaces} bots={listed} loading={loading} />
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
-    <div className="m-list-scroll">
+    <Tabs.List className="m-switch m-chat-tabs" aria-label="채팅 보기">
+      <Tabs.Trigger value="recent">최근 대화</Tabs.Trigger>
+      <Tabs.Trigger value="spaces">스페이스</Tabs.Trigger>
+      <Tabs.Trigger value="bots">봇 목록</Tabs.Trigger>
+    </Tabs.List>
+    <Tabs.Content value="recent" className="m-list-scroll">
       {recent.length ? <ul className="m-rows m-threads" aria-label="최근 대화">{recent.map((thread) => {
         const picked = view.kind === "thread" && view.id === thread.id;
         return <li key={thread.id}><button type="button" className="m-row" aria-current={picked ? "true" : undefined} data-state={thread.state} onClick={() => { if (picked) closePanel(); else void useChat.getState().select(thread.id); }}>
           <BotMark id={thread.adapterId === NATIVE_ADAPTER ? nativeBotId(thread.targetId) : null} agent={thread.agent ?? agents.get(thread.targetId)} size={26} /><span>{thread.title}<small>{[thread.spaceId ? spaceNames.get(thread.spaceId) : null, thread.targetName, agoOf(thread.lastMessageAt)].filter(Boolean).join(" · ")}</small></span>
           {thread.asking ? <AskingMark /> : thread.state !== "idle" && <span className="chat-dot" data-state={thread.state} role="img" aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
         </button></li>;
-      })}</ul> : <p className="m-info-empty">{query ? "찾는 대화가 없습니다." : status === "loading" ? "대화를 불러오는 중입니다." : "아직 나눈 대화가 없습니다. 아래에서 봇을 골라 시작하세요."}</p>}
-      <SpaceRows />
-      <div className="m-info-label"><h3 ref={bots}>봇</h3>
+      })}</ul> : <p className="m-info-empty">{needle ? "찾는 대화가 없습니다." : status === "loading" ? "대화를 불러오는 중입니다." : "아직 나눈 대화가 없습니다. 검색 옆의 새 대화 버튼을 눌러 시작하세요."}</p>}
+    </Tabs.Content>
+    <Tabs.Content value="spaces" className="m-list-scroll">
+      {supported && <div className="m-info-label"><h3>스페이스</h3>
+        <button type="button" className="m-icon" aria-label="새 스페이스" onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button></div>}
+      {visibleSpaces.length ? <ul className="m-rows" aria-label="스페이스">{visibleSpaces.map((space) => <SpaceRow key={space.id} space={space} />)}</ul>
+        : needle ? <p className="m-info-empty">찾는 스페이스가 없습니다.</p> : <SpacesEmpty />}
+    </Tabs.Content>
+    <Tabs.Content value="bots" className="m-list-scroll">
+      <div className="m-info-label"><h3>봇</h3>
         <button type="button" className="m-icon" aria-label="봇 목록 새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
         {canMake && <button type="button" className="m-icon" aria-label="봇 만들기" onClick={makeBot}><Plus aria-hidden="true" /></button>}</div>
-      <ul className="m-rows" aria-label="봇">{groups.map((group) => <BotRow key={`${group.bot.adapterId}:${group.bot.id}`} bot={group.bot} missing={group.missing} />)}</ul>
-      {!groups.length && <BotsEmpty loading={!botsLoaded || status === "loading"} canMake={canMake} pc={pc?.name} />}
+      {visibleBots.length ? <ul className="m-rows" aria-label="봇">{visibleBots.map((group) => <BotRow key={botKey(group.bot)} bot={group.bot} missing={group.missing} />)}</ul>
+        : needle ? <p className="m-info-empty">찾는 봇이 없습니다.</p> : <BotsEmpty loading={loading} canMake={canMake} pc={pc?.name} />}
       {pc && status === "ready" && <p className="m-info-empty m-pc"><Monitor aria-hidden="true" />{pc.name}의 봇</p>}
       {(status === "offline" || status === "away" || broken.length > 0) && <p className="m-info-empty" role="status">{status === "offline" ? "서버 연결을 기다리고 있습니다." : status === "away" ? "PC 연결을 기다리고 있습니다." : broken[0]}</p>}
-    </div>
-  </nav>;
+    </Tabs.Content>
+  </nav></Tabs.Root>;
 }
 
 function BotsEmpty({ loading, canMake, pc }: { loading: boolean; canMake: boolean; pc?: string }) {
@@ -139,7 +196,7 @@ export function ChatStart() {
     <span className="m-start-mark" aria-hidden="true"><MessagesSquare /></span>
     <h2>무엇을 맡길까요?</h2>
     <p>{listed.length ? "봇을 고르면 대화가 시작됩니다. 지난 대화는 왼쪽 메뉴에 있습니다." : "대화할 봇이 필요합니다."}</p>
-    {listed.length ? <ul className="m-rows m-card" aria-label="대화할 봇">{listed.map((bot) => <BotRow key={`${bot.adapterId}:${bot.id}`} bot={bot} />)}</ul> : <BotsEmpty loading={!botsLoaded || status === "loading"} canMake={canMake} />}
+    {listed.length ? <ul className="m-rows m-card" aria-label="대화할 봇">{listed.map((bot) => <BotRow key={botKey(bot)} bot={bot} />)}</ul> : <BotsEmpty loading={!botsLoaded || status === "loading"} canMake={canMake} />}
   </div>;
 }
 

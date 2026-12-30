@@ -256,6 +256,20 @@
 .m-switch { display: flex; margin-block: 0 18px; padding: 3px; border: 1px solid var(--m-edge); border-radius: 27px; background: var(--m-glass); }
 .m-switch > button { flex: 1; min-width: 0; min-height: 46px; padding: 4px 8px; border: 1px solid transparent; border-radius: 23px; background: none; color: var(--foreground); font: inherit; font-weight: 550; letter-spacing: -.02em; }
 .m-switch > button:is([aria-selected="true"], [aria-checked="true"]) { border-color: var(--m-picked-edge); background: var(--m-picked); color: var(--m-picked-text); font-weight: 650; }
+
+/* 채팅 목록과 새 대화 창의 전환 단추. 긴 목록만 스크롤한다. */
+.m-switch.m-chat-tabs { flex: none; margin: 0 var(--m-gap) 10px; }
+.m-chat-tabs > button { min-height: 44px; padding-inline: 3px; font-size: var(--fs-12); word-break: keep-all; }
+.m-chat-new { height: min(66dvh, 560px); min-height: min(360px, calc(100dvh - 24px - var(--m-safe-top))); }
+.m-chat-new .m-row { padding-inline: 12px; border: 1px solid transparent; border-radius: 20px; }
+.m-chat-new .m-row:has(:checked) { border-color: var(--m-picked-edge); background: var(--m-picked); }
+.m-chat-new .m-row input { flex: none; width: 20px; height: 20px; accent-color: var(--primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .m-chat-tabs > button, .m-chat-new .m-row { transition: background-color .16s, border-color .16s, color .16s; }
+  .m-chat-new .m-primary { transition: opacity .16s, background-color .16s; }
+  .m-chat-tabs ~ [role="tabpanel"][data-state="active"] { animation: m-chat-list-in .16s ease-out; }
+  @keyframes m-chat-list-in { from { opacity: 0; transform: translateY(5px); } }
+}
 .m-tasks { margin: 0 auto; padding: 4px 6px 4px 2px; list-style: none; }
 .m-task { display: flex; align-items: stretch; min-height: 66px; }
 .m-task + .m-task > .m-task-open { border-top: 1px solid var(--m-line); }
@@ -520,7 +534,7 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 .m-settings .tint-swatch svg { width: 18px; height: 18px; stroke-width: 2.4px; }
 .m-settings .tint-swatch input:checked + span { box-shadow: none; }
 .m-settings .tint-name { font-weight: 700; }
-.dark .mobile .m-switch > button:is([aria-selected="true"], [aria-checked="true"]),
+.dark :is(.mobile, .m-chat-new) .m-switch > button:is([aria-selected="true"], [aria-checked="true"]),
 .dark .mobile :is(.m-add, .chat-send, [data-slot="button"][data-variant="default"]) {
   color: var(--on-action); background: var(--action); border-color: transparent; box-shadow: none;
 }
