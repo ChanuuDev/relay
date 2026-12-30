@@ -207,7 +207,7 @@ async function clients(base: string, head: string): Promise<string[]> {
   }
   say(`옛 CLI 명령 ${expected.length}개를 두 서버에서 견줬습니다. 달라진 것 ${problems.length}건`);
 
-  // 아래에서 시험 파일 하나를 바꿔 두므로 옛 relay.exe는 그 전에 만든다.
+  // 시험 도우미를 바꾸기 전에 옛 relay.exe를 만든다.
   if (windows && !existsSync(path.join(old, "dist", "relay.exe"))) await run(["npm", "run", "build"], { cwd: old });
   const results = path.join(root, ".local", "compat", "results"), lanes = LANES.filter((lane) => windows || !lane.some((name) => SCREENS.includes(name)));
   rmSync(results, { recursive: true, force: true }); mkdirSync(results, { recursive: true });
@@ -215,13 +215,30 @@ async function clients(base: string, head: string): Promise<string[]> {
   const place = `file:///${path.join(next, "server").replace(/\\/g, "/").replace(/^\//, "")}/`;
   // local은 그 PC의 relay.exe에 든 데이터 서비스다. 옛 화면 서버는 자기와 다른 버전이 떠 있으면 바꿔 켜므로, 새 코드로 띄우되 옛 버전이라고 답하게 한다.
   const { version: was } = JSON.parse(readFileSync(path.join(old, "package.json"), "utf8")) as { version: string };
+  // 이 두 버전의 browser-mode는 최근 대화에서 바로 봇을 찾는다. 옛 화면과 시험 본문은 그대로 두고
+  // 시험 사본의 메뉴 열기에 빠진 탭 터치만 보충한다. 설정 등 다른 앱에서는 메뉴만 연다.
+  const mobile = path.join(old, "tests", "mobile-helpers.ts");
+  const needsBotTab = base === "8e7f75469101bc112d20c7c480e6be55cf695677" || base === "432b5d61dd2877ab7e47b7b892e9bfa0ca2ca993";
+  const helper = windows && needsBotTab ? readFileSync(mobile, "utf8") : null;
   const pretend = `import ${JSON.stringify(`data:text/javascript,if(process.argv[4]==="local")process.env.RELAY_APP_VERSION=${JSON.stringify(was)}`)};\n`;
   writeFileSync(swapped, pretend + readFileSync(path.join(next, "tests", "support", "remote-server.mjs"), "utf8").replaceAll("../../server/", place));
   try {
+    if (helper !== null) {
+      say(`옛 화면 ${was} · 채팅 메뉴를 열고 봇 목록 탭을 누릅니다.`);
+      writeFileSync(mobile, helper.replace("export async function openLeft(", "async function openPanel(") + `
+export async function openLeft(page: Page) {
+  await openPanel(page);
+  if (await appView(page, "chat").isVisible()) await left(page).getByRole("tab", { name: "봇 목록", exact: true }).tap();
+}
+`);
+    }
     const waiting = [...lanes], outcomes: Outcome[] = [];
     await Promise.all(Array.from({ length: width }, async () => { for (let lane = waiting.shift(); lane; lane = waiting.shift()) for (const name of lane) outcomes.push(await trial(old, name, results)); }));
     problems.push(...shortfalls(lanes.flat(), outcomes).map((text) => `새 API에서 돌린 옛 시험 ${text}`));
-  } finally { writeFileSync(swapped, original); }
+  } finally {
+    writeFileSync(swapped, original);
+    if (helper !== null) writeFileSync(mobile, helper);
+  }
   return problems;
 }
 

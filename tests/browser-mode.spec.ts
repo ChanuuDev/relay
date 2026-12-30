@@ -397,6 +397,7 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
     await phone.locator("#settings-pc").selectOption(device.id);
     await goApp(phone, "채팅", "chat");
     await openLeft(phone);
+    await left(phone).getByRole("tab", { name: "봇 목록", exact: true }).tap();
     await left(phone).getByRole("button", { name: "작업실 조수와 새 채팅" }).tap();
     const chat = appView(phone, "chat");
     await chat.getByLabel("보낼 말").fill("#edit 고쳐 줘");
@@ -474,6 +475,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
   const chat = appView(phone, "chat");
   await expect(chat.getByText("봇이 있는 PC를 기다리고 있습니다")).toBeVisible();
   await openLeft(phone);
+  await left(phone).getByRole("tab", { name: "봇 목록", exact: true }).tap();
   await expect(left(phone).getByText("PC 연결을 기다리고 있습니다.")).toBeVisible();
   await shot(phone, "phone-away");
 
