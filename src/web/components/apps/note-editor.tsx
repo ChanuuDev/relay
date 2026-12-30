@@ -16,6 +16,7 @@ import { IMAGE_ACCEPT, imageFilesOf, imageMarkdown, uploadFailure, uploadImage, 
 import { pictureName, useLightbox } from "../../lib/chat-lightbox";
 import { joinTexts, readTextFiles, textFailure, textFilesOf } from "../../lib/note-files";
 import { NoteImageUpload, appendTextToNote, appendToNote, insertImages, placeImages } from "./note-extensions";
+import { NoteImageMenu, NoteImageProperties, type ImageTarget } from "./note-image-menu";
 import { openSketch } from "../../lib/sketch-window";
 import { NoteFind, NoteFindBar, SourceHighlights, useNoteFind } from "./note-find";
 import type { NotePassage } from "../../lib/semantic";
@@ -89,6 +90,8 @@ export function NoteDocument({ note, passage, sketchRef, lead, under, tools }: {
   const scrollRef = useRef<HTMLDivElement>(null);
   // 편집기마다 새 확장 묶음을 쓴다(Markdown 문법 규칙이 편집기를 만들 때마다 쌓이지 않게). 그림 붙여넣기·끌어 놓기도 받는다.
   const rich = mode === "rich";
+  const [imageMenu, setImageMenu] = useState<ImageTarget | null>(null);
+  const [properties, setProperties] = useState<HTMLImageElement | null>(null);
   const extensions = useMemo(() => [...markdownExtensions(), NoteImageUpload, NoteFind], [rich]);
   const editor = useEditor({
     extensions,
@@ -263,7 +266,13 @@ export function NoteDocument({ note, passage, sketchRef, lead, under, tools }: {
           : <input {...title} onChange={(event) => update(note.id, { title: event.target.value })} />}
         {under}
         {mode === "rich"
-          ? <EditorContent editor={editor} className="note-rich" onClick={(event) => {
+          ? <EditorContent editor={editor} className="note-rich" onContextMenu={(event) => {
+            const image = event.target;
+            if (!(image instanceof HTMLImageElement) || !image.matches("img.note-image") || !editor?.isEditable) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setImageMenu({ image, left: event.clientX, top: event.clientY });
+          }} onClick={(event) => {
             // 편집기의 이미지 선택과 끌어 놓기를 마친 뒤 일반 클릭만 받는다.
             if (!event.defaultPrevented && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) previewImage(event.target);
           }} />
@@ -279,6 +288,9 @@ export function NoteDocument({ note, passage, sketchRef, lead, under, tools }: {
       </div>
     </div>
     </div>
+    {rich && editor && imageMenu && <NoteImageMenu editor={editor} target={imageMenu} properties={setProperties}
+      close={() => setImageMenu((current) => current === imageMenu ? null : current)} />}
+    <NoteImageProperties image={properties} close={() => setProperties(null)} />
     {tools?.({ mode, setMode: changeMode, find: () => { if (!find.open || find.leaving) find.toggle(); }, download, leading, leadings: NOTE_LEADINGS, setLeading })}
   </>;
 }

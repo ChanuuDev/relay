@@ -9,6 +9,7 @@ import { isDark, onThemeChange, renderDiagram } from "../../../lib/mermaid";
 import { renderGeo, type GeoPalette } from "./geo";
 import { isInvisibleHtml, renderSafeHtml, safeUrl, ANCHOR_PREFIX, type MarkdownContext } from "./sanitize";
 import { renderStl } from "./stl";
+import { imageAttrs } from "./nodes";
 
 /* 미리 보기 블록: 원문은 코드 블록(```mermaid·```math·```geojson·```topojson·```stl·$$…$$)이나 원문 HTML 블록 그대로 두고,
    그 내용을 그림·수식·지도·3D·HTML로 그려 보인다. 누르거나 커서가 들어가면 아래에 원문이 열리고, 고치는 대로 다시 그린다. Esc로 닫는다. */
@@ -362,6 +363,9 @@ export const HtmlBlock = TiptapNode.create<{ context: MarkdownContext }>({
   parseMarkdown: (token) => {
     const raw = String(token.raw ?? token.text ?? "").replace(/\s+$/, "");
     if (!raw || !token.block) return null as never;
+    // 너비를 지정한 그림이 한 줄을 차지하면 Markdown은 블록 HTML로 분류한다.
+    const attrs = imageAttrs(raw.trim(), true);
+    if (attrs) return { type: "paragraph", content: [{ type: "image", attrs }] };
     return { type: "htmlBlock", content: [{ type: "text", text: raw }] };
   },
   renderMarkdown: (node) => (node.content ?? []).map((child) => child.text ?? "").join(""),

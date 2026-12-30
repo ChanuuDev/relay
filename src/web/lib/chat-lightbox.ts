@@ -20,6 +20,25 @@ export const useImageMenu = create<{ menu: PictureMenu | null; open(menu: Pictur
   close() { set({ menu: null }); },
 }));
 
+/** 파일의 형식과 무관하게 클립보드에는 PNG를 넣는다. */
+async function imagePng(src: string) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext("2d")!.drawImage(image, 0, 0);
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(), "image/png"));
+}
+
+export async function copyImage(src: string) {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": imagePng(src) })]);
+    say("이미지를 복사했습니다.", "done");
+  } catch { say("이미지를 복사하지 못했습니다. 다운로드를 이용해 주세요."); }
+}
+
 const EXT_BY_MIME: Record<string, string> = {
   "image/png": ".png",
   "image/jpeg": ".jpg",

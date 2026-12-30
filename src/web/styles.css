@@ -1431,6 +1431,16 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .note-prose hr.ProseMirror-selectednode { border-top-color: var(--notes-accent); }
 .note-prose img { max-width: 100%; }
 .note-rich img:not(a img, .note-image-uploading img, .note-diagram-preview img) { cursor: zoom-in; }
+.note-image-menu { width: min(212px, 100vw - 8px); max-height: calc(100dvh - 8px); }
+.note-image-menu .menu-label { height: calc(30px * var(--ui-scale)); justify-content: space-between; padding-top: 0; font-size: var(--fs-13); color: inherit; font-weight: 400; }
+.note-image-width { display: flex; align-items: center; gap: var(--space-4); font-variant-numeric: tabular-nums; }
+.note-image-width span { min-width: 4ch; text-align: center; }
+.note-image-width .menu-item { width: calc(26px * var(--ui-scale)); justify-content: center; padding: 0; }
+.note-image-width svg { width: 14px; height: 14px; }
+@media (prefers-reduced-motion: no-preference) {
+  .note-rich img.note-image { interpolate-size: allow-keywords; transition: width .14s ease-out; }
+  .note-image-width .menu-item { transition: background-color .1s, color .1s, opacity .1s; }
+}
 /* 메모 그림: 글줄 안에 놓여 배지 여러 장이 한 줄에 선다. 화면 캡처처럼 큰 그림만 테두리를 두르고, 고르면 강조색 테두리가 둘린다 */
 .note-prose img.note-image { display: inline-block; height: auto; vertical-align: middle; border-radius: 3px; }
 .note-prose img.note-image.is-large { vertical-align: bottom; margin: .3em 0; border-radius: 10px; background: var(--muted);

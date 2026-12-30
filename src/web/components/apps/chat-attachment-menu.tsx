@@ -3,7 +3,7 @@ import { chatUploadIdOf, DEVICE_PATH, type ChatAttachment } from "@relay/core";
 import type { MenuEntry } from "../desktop/menu";
 import { browserMode, currentCredentials } from "../../lib/browser-mode";
 import { useChat } from "../../lib/chat";
-import { downloadPicture, useLightbox, type Picture } from "../../lib/chat-lightbox";
+import { copyImage, downloadPicture, useLightbox, type Picture } from "../../lib/chat-lightbox";
 import { openLocalFile, openLocalFolder, revealLocalFile } from "../../lib/chat-open";
 import { copyText, say } from "../../lib/feedback";
 import { barePath, contentUrl, downloadPath, fileType, openOnSystem, systemLinked, viewerKind } from "../../lib/files";
@@ -29,25 +29,6 @@ export function directoryMenuItems(path: string, source?: string): MenuEntry[] {
   }
   items.push(action("경로 복사", () => copyText(barePath(path))));
   return items;
-}
-
-/** 파일의 형식과 무관하게 클립보드에는 PNG를 넣는다. */
-async function imagePng(src: string) {
-  const image = new Image();
-  image.src = src;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  canvas.getContext("2d")!.drawImage(image, 0, 0);
-  return new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(), "image/png"));
-}
-
-async function copyImage(src: string) {
-  try {
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": imagePng(src) })]);
-    say("이미지를 복사했습니다.", "done");
-  } catch { say("이미지를 복사하지 못했습니다. 다운로드를 이용해 주세요."); }
 }
 
 function pictureActions(picture: Picture, inLightbox: boolean): MenuEntry[] {

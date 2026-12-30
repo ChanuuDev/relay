@@ -506,10 +506,12 @@ function readInlineHtml(src: string): { raw: string; tag: string } | null {
   return { raw: open[0], tag };
 }
 
-/** <img ...> 원문을 그림 속성으로 읽는다. */
-function imageAttrs(html: string) {
+/** 단독 <img>만 그림으로 바꾼다. 다른 태그나 지원하지 않는 속성이 섞인 블록은 원문을 보존한다. */
+export function imageAttrs(html: string, block = false) {
+  if (block && (!/^<img\s/i.test(html) || OPEN_TAG.exec(html)?.[0] !== html)) return null;
   const image = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html").body.querySelector("img");
   if (!image?.getAttribute("src")) return null;
+  if (block && image.getAttributeNames().some((key) => !["src", "alt", "title", "width", "height", "align"].includes(key))) return null;
   const get = (name: string) => image.getAttribute(name);
   return { src: get("src"), alt: get("alt"), title: get("title"), width: get("width"), height: get("height"), align: get("align"), markup: "html" };
 }

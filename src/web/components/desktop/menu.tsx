@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useGSAP } from "@gsap/react";
 import { Check } from "lucide-react";
@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
 
 export type MenuEntry =
   | { kind: "separator"; id: string }
-  | { kind: "label"; id: string; label: string }
+  | { kind: "label"; id: string; label: string; controls?: ReactNode }
   | { kind: "item" | "radio"; id: string; label: string; checked?: boolean; disabled?: boolean; danger?: boolean; onSelect: () => void };
 
 const ITEMS = "[role=menuitem]:not(:disabled), [role=menuitemradio]:not(:disabled)";
@@ -83,7 +83,7 @@ export function DesktopMenu({ items, position, leaving, onClose, onExited, class
       style={{ left: Math.max(4, Math.min(position.left, window.innerWidth - 220)), top: position.top }}>
       {items.map((item) => item.kind === "separator"
         ? <div key={item.id} role="separator" className="menu-separator" />
-        : item.kind === "label" ? <div key={item.id} role="presentation" className="menu-label">{item.label}</div>
+        : item.kind === "label" ? <div key={item.id} role="presentation" className="menu-label">{item.label}{item.controls}</div>
         : <button key={item.id} type="button" className="menu-item" disabled={item.disabled} data-danger={item.danger ? "" : undefined}
             role={item.kind === "radio" ? "menuitemradio" : "menuitem"}
             aria-checked={item.kind === "radio" ? Boolean(item.checked) : undefined}
