@@ -7,7 +7,7 @@ import { tellApp, usePanel, useTheme } from "./panel";
 
 /* 독바의 폴더를 누르면 아이콘 옆에 펼쳐지는 창(/dock-stack). 무엇이 들었는지는 앱이 알려 주고, 화면은 몇 번째를 눌렀는지만 알린다. */
 
-type Entry = { name: string; kind: "app" | "file" | "folder"; app?: string };
+type Entry = { name: string; kind: "app" | "file" | "folder" | "group"; app?: string };
 type Stack = { turn: number; side: DockSide; layout: "grid" | "list"; title: string; group: boolean; back: boolean; anchor: { x: number; y: number }; entries: Entry[]; more: number };
 const EDGES = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
 
@@ -105,7 +105,7 @@ export function DockStackPage() {
             const url = entry.app ? appIconOf(entry.app) : icon ? iconUrl(icon) : null;
             return <button type="button" key={index} className="stack-item" data-tooltip={name} onClick={() => tellApp({ type: "open", index })}
               onContextMenu={(event) => { event.preventDefault(); tellApp({ type: "menu", index }); }}>
-              <span className="stack-icon">{url ? <img src={url} alt="" draggable={false} /> : entry.kind === "folder" ? <Folder aria-hidden="true" /> : <File aria-hidden="true" />}</span>
+              <span className="stack-icon">{url ? <img src={url} alt="" draggable={false} /> : entry.kind === "group" ? <FolderOpen aria-hidden="true" /> : entry.kind === "folder" ? <Folder aria-hidden="true" /> : <File aria-hidden="true" />}</span>
               <span className="stack-name">{name}</span>
             </button>;
           })}

@@ -104,6 +104,7 @@ pub struct Stack(Mutex<View>);
 struct View {
     id: String,
     turn: u64,
+    groups: Vec<String>,
     folders: Vec<PathBuf>,
     entries: Vec<Item>,
     pin_ids: Vec<String>,
@@ -186,8 +187,15 @@ impl Anchor {
 
 #[derive(Clone)]
 enum Item {
+    Group(String),
     App(String),
     File(PathBuf),
+}
+
+impl View {
+    fn current_id(&self) -> &str {
+        self.groups.last().unwrap_or(&self.id)
+    }
 }
 
 pub(super) fn active(app: &AppHandle, turn: u64) -> bool {
@@ -398,11 +406,17 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
         group = true;
         let pins = shelf.pins.lock().unwrap();
         let root = shelf.root.as_ref().ok_or("storage")?;
-        let parent = pins.iter().find(|p| p.id == view.id).ok_or("pin")?;
+        let parent = pins
+            .iter()
+            .find(|p| p.id == view.current_id())
+            .ok_or("pin")?;
         title = parent.name.clone().unwrap_or_else(|| "새 폴더".into());
-        for p in pins.iter().filter(|p| p.parent.as_ref() == Some(&view.id)) {
+        for p in pins.iter().filter(|p| p.parent.as_ref() == Some(&parent.id)) {
             pin_ids.push(p.id.clone());
-            if let Target::App(id) = &p.target {
+            if matches!(p.target, Target::Group) {
+                entries.push(Item::Group(p.id.clone()));
+                shown.push(json!({"name":p.name.as_deref().unwrap_or("새 폴더"),"kind":"group"}));
+            } else if let Target::App(id) = &p.target {
                 entries.push(Item::App(id.clone()));
                 shown.push(json!({"name":id,"kind":"app","app":id}));
             } else if let Some(path) = p.path(root) {
@@ -436,7 +450,7 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
     let anchor = view
         .anchor
         .place(w, shown.len(), side, layout == "list", saved)?;
-    let detail = json!({"type":"stack","turn":view.turn,"title":title,"group":group,"back":view.folders.len()>if view.id.starts_with("group-"){0}else{1},
+    let detail = json!({"type":"stack","turn":view.turn,"title":title,"group":group,"back":!view.groups.is_empty() || view.folders.len()>if view.id.starts_with("group-"){0}else{1},
         "side":side,"layout":layout,
         "anchor":{"x":anchor.0,"y":anchor.1},"entries":shown,"more":more,"appear":true});
     let turn = view.turn;
@@ -510,6 +524,7 @@ pub fn toggle(w: &WebviewWindow, data: &Value, scale: f64) -> Result<Value, &'st
         let state = app.state::<Stack>();
         let mut view = state.0.lock().unwrap();
         view.id = id.into();
+        view.groups.clear();
         view.folders = folders;
         view.anchor = Anchor {
             x,
@@ -555,13 +570,14 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
             return Ok(());
         }
         "back" => {
-            if view.folders.len() <= if view.id.starts_with("group-") { 0 } else { 1 } {
+            if view.folders.len() > if view.id.starts_with("group-") { 0 } else { 1 } {
+                view.folders.pop();
+            } else if view.groups.pop().is_none() {
                 return Ok(());
             }
-            view.folders.pop();
         }
         "rename" if view.folders.is_empty() => {
-            let id = view.id.clone();
+            let id = view.current_id().to_owned();
             drop(view);
             super::update(&window, "rename", &json!({"id":id,"name":data["name"]}))?;
             render(&window)?;
@@ -579,7 +595,7 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
             let item = view.entries.get(idx).ok_or("index")?.clone();
             let pin = view.pin_ids.get(idx).cloned();
             let turn = view.turn;
-            let parent = view.id.clone();
+            let parent = view.current_id().to_owned();
             drop(view);
             let mut items = vec![(1, "열기", true, false)];
             if matches!(item, Item::File(_)) {
@@ -603,6 +619,13 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
                 (0, _) => {
                     let _ = window.set_focus();
                     return Ok(());
+                }
+                (1, Item::Group(id)) => {
+                    let mut view = state.0.lock().unwrap();
+                    if view.turn != turn {
+                        return Err("stale");
+                    }
+                    view.groups.push(id);
                 }
                 (1, Item::App(id)) => {
                     fold(app);
@@ -726,6 +749,7 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
         "open" => {
             let idx = data["index"].as_u64().ok_or("index")? as usize;
             match view.entries.get(idx).ok_or("index")?.clone() {
+                Item::Group(id) => view.groups.push(id),
                 Item::App(id) => {
                     drop(view);
                     fold(app);

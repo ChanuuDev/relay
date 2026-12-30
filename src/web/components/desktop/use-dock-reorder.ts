@@ -11,8 +11,8 @@ const THRESHOLD = 4;
 /** Dock 막대 안쪽(아래 Dock이면 위)으로 이만큼(커진 아이콘 하나쯤)까지는 Dock 안으로 친다. 나머지 방향은 끝이 없다:
  *  맨 앞·맨 뒤로 놓으려다 막대 끝을 지나쳐도 빈자리는 끝에 머문다. 안쪽으로 들어 올릴 때만 밖이다. */
 const ZONE_TOP = 64;
-/** 폴더 위에 놓으면 안에 담는다: 폴더 아이콘의 가운데 이만큼(너비 비율)이 담는 자리이고, 그 너머로 지나가야 순서가 바뀐다. */
-const FOLDER_ZONE = 0.68;
+/** 중앙에 깊게 겹쳐야 묶는다. 이미 만든 폴더는 조금 더 넓게 받는다. */
+const zone = (item: HTMLElement) => item.hasAttribute("data-dock-group") ? 0.68 : 0.44;
 
 type Drag<T> = {
   id: T; item: HTMLElement; pointer: number;
@@ -32,11 +32,10 @@ type Flip<T> = { before: Map<T, number>; settle?: T; focus?: T };
 const swap = <T>(ids: T[], a: number, b: number) => { const keep = ids[a]!; ids[a] = ids[b]!; ids[b] = keep; };
 
 /** Dock 아이콘을 끌어(또는 Alt+화살표로) 순서를 바꾼다. 끄는 동안 순서를 바로 바꿔 실제 레이아웃이 빈자리를 만들고,
- *  이웃은 이전 화면 위치에서 새 자리로 미끄러진다. 놓으면 그 순서를 저장하고, Esc·Dock 밖에서 놓기는 원래 순서로 돌린다.
- *  onInto가 있으면 폴더([data-dock-group]) 위에 놓을 때 순서는 두고 그 폴더에 담는다. */
-export function useDockReorder<T extends string>({ order, commit, bar, mouseX, enabled, side = "bottom", onInto }: {
+ *  이웃은 이전 화면 위치에서 새 자리로 미끄러진다. 독바 창은 가운데 겹침과 완전 이탈도 받는다. */
+export function useDockReorder<T extends string>({ order, commit, bar, mouseX, enabled, side = "bottom", onDropItem }: {
   order: T[]; commit: (order: T[]) => void; bar: RefObject<HTMLElement | null>; mouseX: MotionValue<number>; enabled: boolean;
-  side?: DockSide; onInto?: (id: T, group: string) => void;
+  side?: DockSide; onDropItem?: (id: T, target: HTMLElement | null) => void;
 }) {
   const upright = isUpright(side), axis = upright ? "y" : "x";
   const first = upright ? "top" : "left", last = upright ? "bottom" : "right", extent = upright ? "height" : "width";
@@ -76,9 +75,7 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
     const rect = d.item.getBoundingClientRect();
     return upright ? d.y + rect.height * (d.fy - 0.5) : d.x + rect.width * (0.5 - d.fx);
   };
-  /** 담을 수 있는 폴더인지 */
-  const holds = (d: Drag<T>, el: HTMLElement) => onInto !== undefined && el.dataset.dockGroup !== undefined && d.item.dataset.dockGroup === undefined;
-  const target = (d: Drag<T>) => {
+  const target = (d: Drag<T>, dropping = false) => {
     const ids = [...live.current];
     const from = ids.indexOf(d.id);
     let index = from;
@@ -87,8 +84,8 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
       const el = item(id), head = end === first;
       if (!el) return head ? Infinity : -Infinity;
       const rect = el.getBoundingClientRect();
-      // 폴더는 담는 자리를 다 지나가야 비킨다.
-      const deep = holds(d, el) ? rect[extent] * (0.5 + FOLDER_ZONE / 2) * (head ? 1 : -1) : 0;
+      // 미리보기에서 이웃이 먼저 비키면 중앙에 겹칠 수 없다. 가장자리에 놓았을 때는 바로 교환한다.
+      const deep = onDropItem && !dropping ? rect[extent] * (0.5 + zone(el) / 2) * (head ? 1 : -1) : 0;
       return rect[end] - shiftOf(el)[axis] + deep;
     };
     while (index < ids.length - 1 && at > edge(ids[index + 1]!, first)) { swap(ids, index, index + 1); index += 1; }
@@ -96,11 +93,15 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
     if (index === from) while (index > 0 && at < edge(ids[index - 1]!, last)) { swap(ids, index, index - 1); index -= 1; }
     return ids;
   };
-  /** 끄는 아이콘의 가운데가 올라선 폴더 */
   const folderUnder = (d: Drag<T>) => {
+    if (!onDropItem) return null;
     const at = middle(d);
-    for (const el of Array.from(bar.current?.querySelectorAll<HTMLElement>("[data-dock-group]") ?? [])) {
-      if (holds(d, el) && Math.abs(at - slotOf(el)) < el.getBoundingClientRect()[extent] * FOLDER_ZONE / 2) return el;
+    for (const el of Array.from(bar.current?.querySelectorAll<HTMLElement>("[data-dock-item]") ?? [])) {
+      if (d.item === el) continue;
+      const rect = el.getBoundingClientRect();
+      const across = upright ? d.x - rect.left : d.y - rect.top;
+      const width = upright ? rect.width : rect.height;
+      if (Math.abs(at - slotOf(el)) < rect[extent] * zone(el) / 2 && Math.abs(across - width / 2) <= width * 0.5) return el;
     }
     return null;
   };
@@ -108,12 +109,19 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
     if (d.into === into) return;
     d.into?.removeAttribute("data-into");
     into?.setAttribute("data-into", "");
+    d.item.toggleAttribute("data-combining", !!into);
     d.into = into;
   };
 
-  const within = (x: number, y: number) => {
+  const within = (d: Drag<T>) => {
+    const { x, y } = d;
     const rect = bar.current?.getBoundingClientRect();
     if (!rect) return false;
+    if (onDropItem) {
+      const { width, height } = d.item.getBoundingClientRect();
+      const left = x - d.fx * width, bottom = y + d.fy * height;
+      return left < rect.right && left + width > rect.left && bottom > rect.top && bottom - height < rect.bottom;
+    }
     return side === "bottom" ? y >= rect.top - ZONE_TOP : side === "top" ? y <= rect.bottom + ZONE_TOP : side === "left" ? x <= rect.right + ZONE_TOP : x >= rect.left - ZONE_TOP;
   };
 
@@ -123,6 +131,7 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
     swallow.current = true;
     // 포인터가 빠르게 움직여 아이콘 밖으로 잠깐 벗어나도 쥔 손 커서를 유지하고 글자 선택을 막는다.
     document.body.dataset.dockDragging = "";
+    if (onDropItem) bar.current?.setPointerCapture(d.pointer);
     liftDockItem(d.item);
     stopFrames.current = everyFrame(follow);
     setDraft(d.origin);
@@ -135,13 +144,14 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
     d.phase = "done";
     stopFrames.current?.(); stopFrames.current = null;
     delete document.body.dataset.dockDragging;
-    const group = keep && d.inside ? d.into?.dataset.dockGroup : undefined;
-    const next = keep && d.inside && group === undefined ? live.current : d.origin;
+    const into = keep && d.inside ? d.into : null;
+    const next = keep && d.inside && !into ? (onDropItem ? target(d, true) : live.current) : d.origin;
+    d.item.removeAttribute("data-removing");
     enterFolder(d, null);
     capture({ settle: d.id });
     live.current = next;
     if (!sameOrder(next, d.origin)) commit(next);
-    if (group !== undefined) onInto?.(d.id, group);
+    if (keep && (!d.inside || into)) onDropItem?.(d.id, into);
     setDraft(null);
     setDragging(null);
     // 포인터가 막대 위에 없으면 확대를 내린다. 막대 위면 다음 움직임부터 Dock이 다시 추적한다.
@@ -165,7 +175,8 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
       if (Math.hypot(d.x - d.downX, d.y - d.downY) < THRESHOLD) return;
       begin(d);
     }
-    const inside = within(d.x, d.y);
+    const inside = within(d);
+    if (onDropItem) d.item.toggleAttribute("data-removing", !inside);
     if (inside !== d.inside) { d.inside = inside; dimDockItem(d.item, !inside); }
     mouseX.set(inside ? (upright ? d.y : d.x) : Infinity);
     enterFolder(d, inside ? folderUnder(d) : null);
@@ -175,7 +186,13 @@ export function useDockReorder<T extends string>({ order, commit, bar, mouseX, e
     if (!sameOrder(next, live.current)) { capture(); live.current = next; flushSync(() => setDraft(next)); }
     follow();
   };
-  const onUp = (event: PointerEvent) => { if (event.pointerId === drag.current?.pointer) { finish(true); end(); } };
+  const onUp = (event: PointerEvent) => {
+    const d = drag.current;
+    if (!d || event.pointerId !== d.pointer) return;
+    if (onDropItem && d.phase === "active" && (d.x !== event.clientX || d.y !== event.clientY)) onMove(event);
+    finish(true);
+    end();
+  };
   const onCancel = (event: PointerEvent) => { if (event.pointerId === drag.current?.pointer) { finish(false); end(); } };
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || drag.current?.phase !== "active") return;

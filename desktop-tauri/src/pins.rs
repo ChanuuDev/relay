@@ -46,6 +46,26 @@ enum Target {
     Link(Url),
 }
 
+// 저장된 부모 관계를 따라가며 순환과 지나치게 깊은 트리를 차단한다.
+fn valid_tree(pins: &[Pin]) -> bool {
+    let groups: std::collections::HashMap<_, _> = pins
+        .iter()
+        .filter(|p| matches!(p.target, Target::Group))
+        .map(|p| (p.id.as_str(), p.parent.as_deref()))
+        .collect();
+    pins.iter().all(|pin| {
+        let mut parent = pin.parent.as_deref();
+        for _ in 0..32 {
+            let Some(id) = parent else { return true };
+            let Some(next) = groups.get(id) else {
+                return false;
+            };
+            parent = *next;
+        }
+        parent.is_none()
+    })
+}
+
 fn fits(pins: &[Pin]) -> bool {
     let mut counts = std::collections::HashMap::new();
     for pin in pins {
@@ -116,23 +136,53 @@ impl Shelf {
             };
             json!({"id":pin.id,"kind":kind,"name":pin.name.as_deref().unwrap_or(default),"icon":images.get(&pin.id)})
         };
-        Value::Array(
-            pins.iter()
-                .filter(|p| p.parent.is_none())
-                .map(|p| {
-                    let mut obj = show(p);
-                    if matches!(p.target, Target::Group) {
-                        obj["items"] = Value::Array(
-                            pins.iter()
-                                .filter(|child| child.parent.as_ref() == Some(&p.id))
-                                .map(show)
-                                .collect(),
-                        );
-                    }
-                    obj
-                })
-                .collect(),
-        )
+        fn children(pins: &[Pin], parent: Option<&str>, show: &impl Fn(&Pin) -> Value) -> Value {
+            Value::Array(
+                pins.iter()
+                    .filter(|p| p.parent.as_deref() == parent)
+                    .map(|p| {
+                        let mut obj = show(p);
+                        if matches!(p.target, Target::Group) {
+                            obj["items"] = children(pins, Some(&p.id), show);
+                        }
+                        obj
+                    })
+                    .collect(),
+            )
+        }
+        children(&pins, None, &show)
+    }
+
+    // 한 번의 드롭으로 두 항목을 묶을 때도 저장과 화면 갱신은 한 번만 한다.
+    fn put_in(pins: &mut Vec<Pin>, data: &Value, parent: &str) -> Result<(), &'static str> {
+        let mut pin = if let Some(app) = data["app"].as_str() {
+            if !crate::valid(app) || matches!(app, "command" | "youtube") {
+                return Err("app");
+            }
+            if let Some(i) = pins
+                .iter()
+                .position(|p| matches!(&p.target,Target::App(a) if a==app))
+            {
+                pins.remove(i)
+            } else {
+                Pin {
+                    id: format!("app-{app}"),
+                    target: Target::App(app.into()),
+                    parent: None,
+                    name: None,
+                }
+            }
+        } else {
+            let id = data["pin"]
+                .as_str()
+                .or_else(|| data["id"].as_str())
+                .ok_or("pin")?;
+            let i = pins.iter().position(|p| p.id == id).ok_or("pin")?;
+            pins.remove(i)
+        };
+        pin.parent = Some(parent.to_owned());
+        pins.push(pin);
+        Ok(())
     }
 
     fn edit(&self, action: &str, data: &Value) -> Result<Option<String>, &'static str> {
@@ -145,20 +195,27 @@ impl Shelf {
         let mut parent = data["into"].as_str().or_else(|| data["group"].as_str());
         let mut created = None;
         if action == "group" || (action == "into" && parent == Some("new")) {
-            let n = (1..=41)
+            let n = (1..=pins.len() + 1)
                 .find(|n| !pins.iter().any(|p| p.id == format!("group-{n}")))
                 .ok_or("full")?;
             let id = format!("group-{n}");
-            pins.push(Pin {
-                id: id.clone(),
-                target: Target::Group,
-                parent: None,
-                name: Some(if n == 1 {
-                    "새 폴더".into()
-                } else {
-                    format!("새 폴더 {n}")
-                }),
-            });
+            let at = data["target"]["pin"]
+                .as_str()
+                .and_then(|id| pins.iter().position(|p| p.id == id && p.parent.is_none()))
+                .unwrap_or(pins.len());
+            pins.insert(
+                at,
+                Pin {
+                    id: id.clone(),
+                    target: Target::Group,
+                    parent: None,
+                    name: Some(if n == 1 {
+                        "새 폴더".into()
+                    } else {
+                        format!("새 폴더 {n}")
+                    }),
+                },
+            );
             created = Some(id);
             parent = created.as_deref();
         }
@@ -187,23 +244,23 @@ impl Shelf {
                 });
             }
             "group" => {}
-            "app" | "into" if data["app"].is_string() => {
-                let app = data["app"].as_str().unwrap();
-                if parent.is_none() || !crate::valid(app) || matches!(app, "command" | "youtube") {
-                    return Err("app");
+            "app" | "into" | "put" if parent.is_some() => {
+                let parent = parent.unwrap();
+                if let Some(target) = data.get("target") {
+                    if action != "into" || created.is_none() {
+                        return Err("invalid");
+                    }
+                    Self::put_in(&mut pins, target, parent)?;
                 }
-                if let Some(pin) = pins
-                    .iter_mut()
-                    .find(|p| matches!(&p.target,Target::App(a) if a==app))
+                Self::put_in(&mut pins, data, parent)?;
+                if data.get("target").is_some()
+                    && pins
+                        .iter()
+                        .filter(|p| p.parent.as_deref() == Some(parent))
+                        .count()
+                        != 2
                 {
-                    pin.parent = parent.map(str::to_owned);
-                } else {
-                    pins.push(Pin {
-                        id: format!("app-{app}"),
-                        target: Target::App(app.into()),
-                        parent: parent.map(str::to_owned),
-                        name: None,
-                    });
+                    return Err("invalid");
                 }
             }
             _ => {
@@ -224,15 +281,30 @@ impl Shelf {
                         }
                         pins[i].name = Some(name);
                     }
-                    "remove" => pins.retain(|p| p.id != id && p.parent.as_deref() != Some(id)),
+                    "remove" => {
+                        let mut removed = std::collections::HashSet::from([id.to_owned()]);
+                        loop {
+                            let count = removed.len();
+                            for pin in &pins {
+                                if pin.parent.as_ref().is_some_and(|p| removed.contains(p)) {
+                                    removed.insert(pin.id.clone());
+                                }
+                            }
+                            if removed.len() == count {
+                                break;
+                            }
+                        }
+                        pins.retain(|p| !removed.contains(&p.id));
+                    }
                     "ungroup" if group => {
+                        let outer = pins[i].parent.clone();
                         let mut leaves = vec![];
                         pins.retain_mut(|p| {
                             if p.parent.as_deref() != Some(id) {
                                 return true;
                             }
-                            if !matches!(p.target, Target::App(_)) {
-                                p.parent = None;
+                            if outer.is_some() || !matches!(p.target, Target::App(_)) {
+                                p.parent = outer.clone();
                                 leaves.push(p.clone());
                             }
                             false
@@ -240,33 +312,27 @@ impl Shelf {
                         let at = pins.iter().position(|p| p.id == id).ok_or("group")?;
                         pins.splice(at..=at, leaves);
                     }
-                    "put" | "into" if !group => {
-                        if parent.is_none() && matches!(pins[i].target, Target::App(_)) {
-                            pins.remove(i);
-                        } else {
-                            let mut pin = pins.remove(i);
-                            pin.parent = parent.map(str::to_owned);
-                            if parent.is_none() {
-                                if let Some(index) = data["index"].as_u64() {
-                                    let at = pins
-                                        .iter()
-                                        .enumerate()
-                                        .filter(|(_, p)| p.parent.is_none())
-                                        .nth(index as usize)
-                                        .map(|(idx, _)| idx)
-                                        .unwrap_or(pins.len());
-                                    pins.insert(at, pin);
-                                } else {
-                                    pins.push(pin);
-                                }
-                            } else {
-                                pins.push(pin);
-                            }
+                    "put" => {
+                        let mut pin = pins.remove(i);
+                        if !matches!(pin.target, Target::App(_)) {
+                            pin.parent = None;
+                            let index = data["index"].as_u64().unwrap_or(u64::MAX) as usize;
+                            let at = pins
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, p)| p.parent.is_none())
+                                .nth(index)
+                                .map(|(idx, _)| idx)
+                                .unwrap_or(pins.len());
+                            pins.insert(at, pin);
                         }
                     }
                     _ => return Err("invalid"),
                 }
             }
+        }
+        if !valid_tree(&pins) {
+            return Err("group");
         }
         if !fits(&pins) {
             return Err("full");
@@ -328,7 +394,7 @@ impl Shelf {
             pins.insert(at, pin);
             at += 1;
         }
-        if !fits(&pins) || self.save(&saved, &pins).is_err() {
+        if !valid_tree(&pins) || !fits(&pins) || self.save(&saved, &pins).is_err() {
             return false;
         }
         *saved = pins;
@@ -525,6 +591,58 @@ fn atomic_drop() {
 }
 
 #[test]
+fn combined_drop_persists_nested_groups_and_removes_descendants() {
+    let root = std::env::temp_dir().join(format!("relay-dock-{:?}", unsafe {
+        windows::Win32::System::Com::CoCreateGuid().unwrap()
+    }));
+    std::fs::create_dir(&root).unwrap();
+    let shelf = Shelf::load(root.clone()).unwrap();
+    let pair = json!({"app":"notes","group":"new","target":{"app":"chat"}});
+    shelf.edit("into", &pair).unwrap();
+    let before = shelf.shown();
+    assert_eq!(before[0]["items"][0]["app"], "chat");
+    assert_eq!(before[0]["items"][1]["app"], "notes");
+    assert!(shelf
+        .edit(
+            "into",
+            &json!({"pin":"absent","group":"new","target":{"app":"chat"}})
+        )
+        .is_err());
+    assert_eq!(shelf.shown(), before);
+    let id = "a".repeat(36);
+    assert!(shelf.insert(
+        &id,
+        None,
+        None,
+        vec![link("https://example.test/").unwrap()]
+    ));
+    shelf
+        .edit(
+            "into",
+            &json!({"app":"settings","group":"new","target":{"pin":format!("{id}-0")}}),
+        )
+        .unwrap();
+    shelf
+        .edit("into", &json!({"pin":"group-1","group":"group-2"}))
+        .unwrap();
+    let saved = shelf.shown();
+    assert_eq!(saved[0]["items"][2], before[0]);
+    let reload = Shelf::load(root.clone()).unwrap();
+    assert_eq!(reload.shown(), saved);
+    assert!(reload
+        .edit("into", &json!({"pin":"group-2","group":"group-1"}))
+        .is_err());
+    reload.edit("remove", &json!({"id":"group-2"})).unwrap();
+    assert!(Shelf::load(root.clone())
+        .unwrap()
+        .pins
+        .lock()
+        .unwrap()
+        .is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn regroup_preserves_targets_and_order() {
     let shelf = Shelf::default();
     shelf.edit("group", &json!({})).unwrap();
@@ -684,14 +802,18 @@ fn rename_and_put_validation() {
     assert_eq!(shelf.shown()[0]["items"].as_array().unwrap().len(), 0);
     assert_eq!(shelf.shown()[1]["items"].as_array().unwrap().len(), 1);
 
-    // P11/P13: 그룹 안팎 이동(index 포함), 그룹 중첩 거부, ungroup
+    // P11/P13: 그룹 안팎 이동(index 포함), 그룹 중첩과 순환 거부, ungroup
     let target = link("https://example.test/").unwrap();
     assert!(shelf.insert(&"c".repeat(36), Some(g2.clone()), None, vec![target]));
     let leaf = format!("{}-0", "c".repeat(36));
+    shelf.edit("put", &json!({"id": g1, "into": g2})).unwrap();
     assert_eq!(
-        shelf.edit("put", &json!({"id": g1, "into": g2})),
-        Err("invalid")
+        shelf.edit("put", &json!({"id": g2, "into": g1})),
+        Err("group")
     );
+    shelf
+        .edit("put", &json!({"id": g1, "into": null, "index": 0}))
+        .unwrap();
     assert_eq!(shelf.edit("ungroup", &json!({"id": leaf})), Err("invalid"));
     shelf
         .edit("put", &json!({"id": leaf, "into": null, "index": 0}))

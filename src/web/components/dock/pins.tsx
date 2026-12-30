@@ -3,7 +3,7 @@ import type { MotionValue } from "framer-motion";
 import { File, Folder } from "lucide-react";
 import { appIcon, APPS, APP_IDS, type AppId } from "../../lib/app-config";
 import type { DockSide } from "../../lib/dock-look";
-import { iconUrl, type DockLeaf, type DockPin } from "../../lib/dock-pins";
+import { iconUrl, type DockPin } from "../../lib/dock-pins";
 import { bounceIcon } from "../../lib/motion";
 import { useDockReorder } from "../desktop/use-dock-reorder";
 import { DockIcon, DockItem, DockLabel } from "../ui/dock";
@@ -19,14 +19,15 @@ export function PinIcon({ pin, className = "app-icon" }: { pin: DockPin; classNa
   if (pin.kind === "group") return <span className={`dock-folder ${className}`}>{pin.items.slice(0, 4).map((leaf) => <Face key={leaf.id} leaf={leaf} />)}</span>;
   return <Face leaf={pin} className={className} />;
 }
-function Face({ leaf, className }: { leaf: DockLeaf; className?: string }): ReactNode {
+function Face({ leaf, className }: { leaf: DockPin; className?: string }): ReactNode {
+  if (leaf.kind === "group") return <span className="dock-blank"><Folder aria-hidden="true" /></span>;
   const url = leaf.kind === "app" ? appIconOf(leaf.app) : leaf.icon ? iconUrl(leaf.icon) : null;
   if (url) return <img className={className} src={url} alt="" draggable={false} decoding="async" />;
   return <span className={`dock-blank ${className ?? ""}`}>{leaf.kind === "folder" ? <Folder aria-hidden="true" /> : <File aria-hidden="true" />}</span>;
 }
 
 /** 독바에 올려 둔 바로 가기와 폴더. 앱 아이콘과 같은 막대 안에서 저희끼리 순서를 바꾼다. */
-export function DockPins({ pins, gap, into, size, side, bounce, bar, mouseX, openId, menuId, onReorder, onInto, onOpen, onMenu, onDragging }: {
+export function DockPins({ pins, gap, into, size, side, bounce, bar, mouseX, openId, menuId, onReorder, onDropItem, onOpen, onMenu, onDragging }: {
   pins: DockPin[];
   /** 탐색기에서 끌어온 것이 들어갈 자리. 없으면 null */
   gap: number | null;
@@ -36,10 +37,10 @@ export function DockPins({ pins, gap, into, size, side, bounce, bar, mouseX, ope
   bar: RefObject<HTMLDivElement | null>; mouseX: MotionValue<number>;
   /** 펼쳐 둔 폴더, 메뉴를 띄운 것 */
   openId: string | null; menuId: string | null;
-  onReorder: (ids: string[]) => void; onInto: (id: string, group: string) => void;
+  onReorder: (ids: string[]) => void; onDropItem: (id: string, target: HTMLElement | null) => void;
   onOpen: (pin: DockPin, target: HTMLElement) => void; onMenu: (id: string) => void; onDragging: (dragging: boolean) => void;
 }) {
-  const reorder = useDockReorder({ order: pins.map(({ id }) => id), commit: onReorder, bar, mouseX, enabled: true, side, onInto });
+  const reorder = useDockReorder({ order: pins.map(({ id }) => id), commit: onReorder, bar, mouseX, enabled: true, side, onDropItem });
   const dragging = reorder.dragging !== null;
   useEffect(() => { onDragging(dragging); }, [dragging]);
   const slots: ReactNode[] = reorder.order.flatMap((id) => {

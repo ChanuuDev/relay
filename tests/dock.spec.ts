@@ -16,7 +16,7 @@ async function openDock(page: Page, size = SIZE) {
   await page.addInitScript(() => {
     const told: { what: string; detail: unknown }[] = [];
     (window as unknown as { told: typeof told }).told = told;
-    for (const what of ["ready", "shape", "activate", "menu", "open", "arrange", "into"]) window.addEventListener(`relay:dock-${what}`, (event) => told.push({ what, detail: (event as CustomEvent).detail }));
+    for (const what of ["ready", "shape", "activate", "menu", "open", "arrange", "into", "remove"]) window.addEventListener(`relay:dock-${what}`, (event) => told.push({ what, detail: (event as CustomEvent).detail }));
     window.addEventListener("relay:os-notify", (event) => { event.preventDefault(); told.push({ what: "notify", detail: (event as CustomEvent).detail }); });
   });
   await page.goto(`${env.url}/dock`);
@@ -277,6 +277,53 @@ test("독바: 모양 설정을 따르고 다음에 열 때도 그 모양으로 �
   expect(((await told(page, "ready")).at(-1) as unknown[]).length).toBe(17);
   await page.reload();
   await expect.poll(async () => Math.round((await icon(page, "채팅").boundingBox())!.width)).toBe(36);
+});
+
+test("독바: 얕은 겹침은 정렬, 중앙은 묶기, 완전 이탈은 빼기", async ({ page }) => {
+  await openDock(page, { width: 1480, height: 230 });
+  await setLook(page, { magnify: 100 });
+  const nested = { id: "g2", kind: "group", name: "작업", items: [PINS[2]] };
+  await announce(page, "items", { pins: [PINS[0], PINS[1], nested, { id: "g3", kind: "group", name: "문서", items: [] }] });
+  await expect(icon(page, "캘린더")).toHaveCount(0);
+  const point = async (name: string, f = .5) => {
+    const r = (await icon(page, name).boundingBox())!;
+    return { x: r.x + f * r.width, y: r.y + r.height / 2 };
+  };
+  const start = async (name: string) => {
+    const p = await point(name);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    return p;
+  };
+  const drag = async (from: string, to: string, fraction = .5) => {
+    await start(from);
+    const p = await point(to, fraction);
+    await page.mouse.move(p.x, p.y, { steps: 10 });
+    if (fraction === .5) await expect(icon(page, to)).toHaveAttribute("data-into", "");
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+  };
+  await drag("회의록", "내 문서", .12);
+  expect(await told(page, "arrange")).toEqual([{ ids: ["d1", "f1", "g2", "g3"] }]);
+  await drag("채팅", "메모");
+  await drag("회의록", "채팅");
+  await drag("내 문서", "회의록");
+  await drag("문서", "작업");
+  expect(await told(page, "into")).toEqual([
+    { app: "chat", group: "new", target: { app: "notes" } },
+    { pin: "f1", group: "new", target: { app: "chat" } },
+    { pin: "d1", group: "new", target: { pin: "f1" } },
+    { pin: "g3", group: "g2" },
+  ]);
+  for (const name of ["채팅", "회의록", "작업"]) {
+    const p = await start(name);
+    await page.mouse.move(p.x, 5, { steps: 5 });
+    await expect(icon(page, name)).toHaveAttribute("data-removing", "");
+    if (name === "작업") await page.keyboard.press("Escape");
+    await page.mouse.up();
+  }
+  expect(await told(page, "remove")).toEqual([{ app: "chat" }, { pin: "f1" }]);
+  expect(await told(page, "activate")).toEqual([]);
 });
 
 test("독바: 올려 둔 바로 가기와 폴더를 열고, 폴더에 담고, 끌어온 것을 놓을 자리를 알린다", async ({ page }) => {

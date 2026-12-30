@@ -32,7 +32,7 @@ type AppWindows = { open: string[]; minimized: string[]; focused: string | null;
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** 앱에 알린다. */
-const tell = (what: "ready" | "shape" | "activate" | "menu" | "open" | "arrange" | "into", detail: unknown) => window.dispatchEvent(new CustomEvent(`relay:dock-${what}`, { detail }));
+const tell = (what: "ready" | "shape" | "activate" | "menu" | "open" | "arrange" | "into" | "remove", detail: unknown) => window.dispatchEvent(new CustomEvent(`relay:dock-${what}`, { detail }));
 
 /** 막대 둘레의 그림자. 쉴 때는 여기까지만 포인터를 받고 나머지는 뒤 창으로 넘긴다. */
 const SHADOW = 12;
@@ -275,6 +275,12 @@ function DockWindow() {
     writeDockOrder(full);
     setOrder(full);
   };
+  const dropItem = (source: { app: AppId } | { pin: string }, target: HTMLElement | null) => {
+    if (!target) return tell("remove", source);
+    const { dockGroup, dockItem, dockPin } = target.dataset;
+    if (dockGroup) return tell("into", { ...source, group: dockGroup });
+    tell("into", { ...source, group: "new", target: dockPin === undefined ? { app: dockItem } : { pin: dockItem } });
+  };
   const openMenu = (id: AppId | "relay") => { setMenu(id); tell("menu", { app: id === "relay" ? null : id }); };
   const isOpen = (id: AppId) => windows.open.includes(id);
   const size = iconSize(upright ? room.height : room.width, visible.length + pins.length, look, pins.length ? 2 : 1);
@@ -287,10 +293,10 @@ function DockWindow() {
     <DockView order={visible} onReorder={reorder} bar={barRef} mouseX={mouseX} size={size} magnify={look.magnify / 100} side={side} labels={labels && drop === null} bounce={bounce}
       held={menu !== null || dragPin || windows.stack !== null} menuFor={menu as AppId | null}
       unread={unread} isOpen={isOpen} active={windows.focused as AppId | null} hasMenu={() => true}
-      onLaunch={(id) => tell("activate", { app: id })} onMenu={openMenu} onDragging={setDragging} onInto={(app, group) => tell("into", { app, group })}>
+      onLaunch={(id) => tell("activate", { app: id })} onMenu={openMenu} onDragging={setDragging} onDropItem={(app, target) => dropItem({ app }, target)}>
       <DockPins pins={pins} gap={drop && !drop.into ? drop.index : null} into={drop?.into ?? null} size={size} side={side} bounce={bounce} bar={barRef} mouseX={mouseX} openId={windows.stack} menuId={menu}
         onReorder={(ids) => { setPins(ids.flatMap((id) => pins.find((pin) => pin.id === id) ?? [])); tell("arrange", { ids }); }}
-        onInto={(pin, group) => tell("into", { pin, group })}
+        onDropItem={(pin, target) => dropItem({ pin }, target)}
         onOpen={({ id }, target) => { const { x, y, width, height } = target.getBoundingClientRect(); tell("open", { id, rect: { x, y, width, height } }); }}
         onMenu={(id) => { setMenu(id); tell("menu", { pin: id }); }} onDragging={setDragPin} />
       <span className="dock-separator" aria-hidden="true" />

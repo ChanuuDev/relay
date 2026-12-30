@@ -256,6 +256,7 @@ pub fn at_edge(
     screen: Bounds,
     side: Option<&str>,
     called: bool,
+    full_edge: bool,
 ) -> bool {
     let (x, y) = (p.x - screen.x as f64, p.y - screen.y as f64);
     let (w, h) = (screen.width as f64, screen.height as f64);
@@ -271,7 +272,39 @@ pub fn at_edge(
         Some("top") => ((left..right).contains(&x), y, top),
         _ => ((left..right).contains(&x), h - y - 1., h - bottom),
     };
-    along && (distance <= 1. || (called && distance <= gap + 4.))
+    (along || full_edge) && (distance <= 1. || (called && distance <= gap + 4.))
+}
+
+#[test]
+fn full_edge_only_extends_along_the_selected_screen_side() {
+    let screen = Bounds {
+        x: -1920,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    for (side, x, y, dx, dy) in [
+        ("top", -1900., 0., 0., 1.),
+        ("left", -1920., 10., 1., 0.),
+        ("right", -1., 10., -1., 0.),
+        ("bottom", -20., 1079., 0., -1.),
+    ] {
+        let at = |d, full| {
+            at_edge(
+                PhysicalPosition::new(x + dx * d, y + dy * d),
+                PhysicalPosition::new(-1880, 40),
+                PhysicalSize::new(1840, 1000),
+                screen,
+                Some(side),
+                false,
+                full,
+            )
+        };
+        assert!(!at(0., false));
+        assert!(at(0., true));
+        assert!(!at(2., true));
+        assert!(!at(-1., true));
+    }
 }
 
 #[test]
@@ -290,6 +323,7 @@ fn edges_do_not_leak_to_neighboring_displays() {
             screen,
             Some(side),
             called,
+            false,
         )
     };
     for (side, x, y, dx, dy) in [
@@ -341,6 +375,7 @@ fn negative_screen_and_taskbar() {
             screen,
             None,
             called,
+            false,
         )
     };
     assert!(edge(-900., 1078., false));

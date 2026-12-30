@@ -189,7 +189,7 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
                         };
                         continue;
                     }
-                    "alwaysOnTop" | "autoHide" | "labels" | "dots" | "bounce"
+                    "alwaysOnTop" | "autoHide" | "fullEdge" | "labels" | "dots" | "bounce"
                         if value.is_boolean() =>
                     {
                         value.clone()
@@ -419,7 +419,7 @@ pub fn watch_edge(app: &AppHandle) {
                 }
             }
             let state = app.state::<Windows>();
-            let (enabled, side) = {
+            let (enabled, full_edge, side) = {
                 let p = state.preferences.lock().unwrap();
                 let enabled = !p.desktop() && p.dock.get("autoHide") == Some(&Value::Bool(true));
                 if !previous && !enabled {
@@ -427,6 +427,7 @@ pub fn watch_edge(app: &AppHandle) {
                 }
                 (
                     enabled,
+                    p.dock.get("fullEdge") == Some(&Value::Bool(true)),
                     p.dock
                         .get("side")
                         .and_then(Value::as_str)
@@ -447,7 +448,15 @@ pub fn watch_edge(app: &AppHandle) {
             let edge = enabled
                 && !state.full_screen.load(Ordering::Acquire)
                 && screen.is_some_and(|screen| {
-                    layout::at_edge(cursor, pos, size, screen, side.as_deref(), previous)
+                    layout::at_edge(
+                        cursor,
+                        pos,
+                        size,
+                        screen,
+                        side.as_deref(),
+                        previous,
+                        full_edge,
+                    )
                 });
             if previous != edge {
                 previous = edge;

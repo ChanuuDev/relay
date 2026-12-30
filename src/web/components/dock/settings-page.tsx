@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Button } from "../ui/button";
 import { appIcon, APPS, type AppId } from "../../lib/app-config";
 import { DEFAULT_LOOK, isUpright, readLook, type DockAlign, type DockLook, type DockSide } from "../../lib/dock-look";
-import { groupedApps, readPins, type DockPin } from "../../lib/dock-pins";
+import { appFolders, groupedApps, readPins, type DockPin } from "../../lib/dock-pins";
 import { POPOUT_APPS } from "../../lib/popout";
 import { readTheme } from "../../lib/theme";
 import { useAppGlass } from "../../lib/view-mode";
@@ -13,7 +13,7 @@ import { PinIcon, pinName } from "./pins";
 
 /* 「독바 설정」 창(/dock-settings). 트레이나 독바의 오른쪽 메뉴에서 연다. 값은 앱이 쥐고 있고, 화면은 보여 주고 바꿔 달라고만 한다. */
 
-type Settings = DockLook & { alwaysOnTop: boolean; autoHide: boolean; displayId: number | null };
+type Settings = DockLook & { alwaysOnTop: boolean; autoHide: boolean; fullEdge: boolean; displayId: number | null };
 type Display = { id: number; name: string; width: number; height: number; primary: boolean };
 type Change = Partial<Settings>;
 type State = { mode: "desktop" | "dock"; settings: Settings; pins: DockPin[]; displays: Display[] };
@@ -47,7 +47,7 @@ export function DockSettingsPage() {
     setState({
       mode: message.mode === "dock" ? "dock" : "desktop", pins: readPins(message.pins), displays: Array.isArray(message.displays) ? message.displays as Display[] : [],
       // 아직 보내지 않은 변경이 있으면 그것이 새롭다(끌고 있는 막대가 되돌아가지 않게).
-      settings: { ...readLook(from), alwaysOnTop: from.alwaysOnTop !== false, autoHide: from.autoHide === true, displayId: from.displayId ?? null, ...waiting.current },
+      settings: { ...readLook(from), alwaysOnTop: from.alwaysOnTop !== false, autoHide: from.autoHide === true, fullEdge: from.fullEdge === true, displayId: from.displayId ?? null, ...waiting.current },
     });
     const focus = message.focus as { section?: string; id?: string } | undefined;
     if (SECTIONS.some(({ id }) => id === focus?.section)) { setSection(focus!.section as Section); setEditing(focus!.id ?? null); }
@@ -156,7 +156,7 @@ function PlaceSection({ settings, set, displays }: Part & { displays: Display[] 
       {displays.length > 1 && <Row id="dockset-display" label="모니터">
         <Select value={String(displays.some(({ id }) => id === settings.displayId) ? settings.displayId : "primary")} onValueChange={(value) => set({ displayId: value === "primary" ? null : Number(value) })}>
           <SelectTrigger id="dockset-display" size="sm"><SelectValue /></SelectTrigger>
-          <SelectContent>
+          <SelectContent className="dockset-displays" position="popper" align="end" sideOffset={6}>
             <SelectItem value="primary">주 모니터</SelectItem>
             {displays.map((display, index) => <SelectItem key={display.id} value={String(display.id)}>{index + 1}. {display.name} ({display.width}×{display.height})</SelectItem>)}
           </SelectContent>
@@ -179,6 +179,7 @@ function ShowSection({ settings, set }: Part) {
       {choice(true, "자동 숨기기", "쓰지 않을 때 숨고, 화면 끝에 포인터를 대면 올라옵니다.")}
     </div>
     <div className="dockset-card">
+      {settings.autoHide && <Row id="dockset-full-edge" label="가장자리 전체에서 열기" note="독바가 있는 쪽의 화면 끝 어디에든 포인터를 대면 독바가 나옵니다."><Switch id="dockset-full-edge" on={settings.fullEdge} change={(fullEdge) => set({ fullEdge })} /></Row>}
       {settings.autoHide && <Row label="올라오는 빠르기"><Segment label="올라오는 빠르기" value={settings.speed} choices={[{ value: "slow", label: "느리게" }, { value: "normal", label: "보통" }, { value: "fast", label: "빠르게" }]} change={(speed) => set({ speed })} /></Row>}
       <Row id="dockset-top" label="다른 창 위에 두기" note="끄면 다른 창이 독바를 덮을 수 있습니다. 전체 화면 앱에는 늘 자리를 비켜 줍니다."><Switch id="dockset-top" on={settings.alwaysOnTop} change={(alwaysOnTop) => set({ alwaysOnTop })} /></Row>
     </div>
@@ -243,7 +244,7 @@ function ItemsSection({ settings, set, pins, editing }: Part & { editing: string
     <div className="dockset-card">
       <Row label="폴더 펼치기" note="독바의 폴더를 누르면 아이콘 옆에 펼쳐집니다."><Segment label="폴더 펼치기" value={settings.stack} choices={[{ value: "grid", label: "격자" }, { value: "list", label: "목록" }]} change={(stack) => set({ stack })} /></Row>
     </div>
-    <p className="dockset-note">독바의 아이콘을 폴더 위로 끌어다 놓으면 폴더에 담깁니다. 앱도 담을 수 있고, 폴더를 펼쳐 오른쪽 단추를 누르면 다시 꺼냅니다.</p>
+    <p className="dockset-note">아이콘을 가장자리에 놓으면 순서가 바뀌고, 가운데에 겹쳐 놓으면 폴더로 묶입니다. 폴더 안에 다른 폴더도 넣을 수 있습니다. 독바 밖으로 완전히 끌어내면 독바에서 빠집니다.</p>
   </div>;
 }
 
@@ -288,7 +289,7 @@ function NameInput({ name, save, inputRef }: { name: string; save: (name: string
 
 function AppsSection({ settings, set, pins }: Part) {
   const hidden = new Set(settings.hidden);
-  const folders = new Map(pins.flatMap((pin) => (pin.kind === "group" ? pin.items.flatMap((leaf) => (leaf.kind === "app" ? [[leaf.app, pin.name] as const] : [])) : [])));
+  const folders = appFolders(pins);
   return <>
     <p className="dockset-note">독바에 놓을 앱을 고릅니다. 뺀 앱은 트레이의 「앱 열기」에서 열 수 있습니다.</p>
     <div className="dockset-apps">

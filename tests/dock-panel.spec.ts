@@ -31,6 +31,30 @@ const say = (page: Page, message: Message) => page.evaluate((detail) => { window
 const state = (page: Page, change: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) => say(page, { type: "state", mode: "dock", settings: { ...SETTINGS, ...settings }, pins: PINS, displays: DISPLAYS, ...change });
 const section = (page: Page, name: string) => page.getByRole("navigation", { name: "독바 설정" }).getByRole("button", { name, exact: true }).click();
 
+test("독바 설정: 긴 모니터 이름과 해상도, 가장자리 전체 호출", async ({ page }) => {
+  await open(page, "/dock-settings", { width: 700, height: 500 });
+  const displays = [2, 3].map((n) => ({ id: 100 + n, name: String.raw`\\.\DISPLAY` + n, width: 2560, height: 1440 }));
+  await state(page, { displays }, { autoHide: true });
+  await page.evaluate(() => document.documentElement.style.setProperty("--ui-scale", "1.4"));
+  await page.locator("#dockset-display").click();
+  const options = page.getByRole("option");
+  await expect(options).toHaveCount(3);
+  await shot(page, "dock-monitors");
+  expect(await options.evaluateAll((items) => items.every((item) => {
+    const row = item.getBoundingClientRect(), label = item.lastElementChild!.getBoundingClientRect();
+    return label.top >= row.top && label.bottom <= row.bottom && item.scrollWidth <= item.clientWidth;
+  }))).toBe(true);
+  await options.last().click();
+  await expect.poll(() => last(page, "set")).toEqual({ type: "set", change: { displayId: 103 } });
+  await section(page, "보이기");
+  const edge = page.locator("#dockset-full-edge");
+  await expect(edge).not.toBeChecked();
+  await page.locator('label[for="dockset-full-edge"]').click();
+  await expect.poll(() => last(page, "set")).toEqual({ type: "set", change: { fullEdge: true } });
+  await expect(edge).toBeChecked();
+  await shot(page, "dock-full-edge");
+});
+
 test("독바 설정: 위치·보이기·모양을 바꾸면 앱에 알리고 그림으로 보인다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

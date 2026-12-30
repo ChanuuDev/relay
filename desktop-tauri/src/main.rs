@@ -455,7 +455,26 @@ async fn dock(
         "activate" => window
             .state::<windows::Windows>()
             .activate(window.app_handle(), data["app"].as_str().ok_or("invalid")?),
-        "arrange" | "into" => pins::update(&window, &action, &data),
+        "remove" if data["app"].is_string() => {
+            let id = data["app"].as_str().ok_or("app")?;
+            let state = window.state::<windows::Windows>();
+            if !state.apps().iter().any(|(app, _)| app == id) {
+                return Err("app");
+            }
+            let mut hidden = state
+                .preferences
+                .lock()
+                .unwrap()
+                .dock
+                .get("hidden")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            hidden.push(json!(id));
+            shell::change(window.app_handle(), &json!({"hidden":hidden}), false)?;
+            Ok(Value::Null)
+        }
+        "arrange" | "into" | "remove" => pins::update(&window, &action, &data),
         "open" => pins::stack::toggle(&window, &data, scale),
         "menu" => menu::show(&window, &data),
         _ => Err("denied"),

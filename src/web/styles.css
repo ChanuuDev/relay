@@ -517,8 +517,11 @@ body[data-dock-dragging], body[data-dock-dragging] * { cursor: grabbing !importa
 .dock-blank svg { width: 52%; height: 52%; }
 .dock-item img.app-icon { width: 100%; height: 100%; aspect-ratio: 1; object-fit: contain; }
 .dock-item .dock-icon { transition: transform .16s cubic-bezier(.3, 1.5, .5, 1); }
-.dock-item[data-into] .dock-icon { transform: scale(1.16); }
-.dock-item[data-into] .dock-folder { box-shadow: inset 0 0 0 2px var(--primary), 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent); }
+.dock-item[data-combining] .dock-icon { transform: scale(.58) translate(35%, 35%); }
+.dock-item[data-removing] .dock-icon { transform: scale(.78); }
+.dock-item[data-removing]::after { content: "−"; position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--system-red); color: white; line-height: 1; }
+.dock-item[data-into] .dock-icon { transform: scale(1.16); border-radius: 24%; background: color-mix(in srgb, var(--primary) 16%, transparent);
+  box-shadow: inset 0 0 0 2px var(--primary), 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent); }
 .dock-item[data-unfolded] .app-icon { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)) brightness(.86); }
 .dock-gap { flex: none; border-radius: 24%; border: 1.5px dashed color-mix(in srgb, var(--primary) 70%, transparent); background: color-mix(in srgb, var(--primary) 16%, transparent); animation: dock-gap .18s cubic-bezier(.3, 1.3, .5, 1); }
 @keyframes dock-gap { from { width: 0; opacity: 0; } }
@@ -6533,6 +6536,10 @@ html[data-dock-settings] body { background: linear-gradient(150deg, color-mix(in
 .dockset-row small { display: block; margin-top: 2px; font-size: calc(11.5px * var(--ui-scale)); line-height: 1.45; color: var(--muted-foreground); text-wrap: pretty; }
 .dockset-row > :not(:first-child) { flex: none; }
 .dockset-row [data-slot="select-trigger"] { max-width: 260px; }
+.dockset-displays[data-slot="select-content"] { width: min(20em, calc(100vw - 32px)); }
+.dockset-displays [data-radix-select-viewport] { height: auto; }
+.dockset-displays [data-slot="select-item"] { height: auto; padding-block: var(--space-6); line-height: 1.4; overflow-wrap: anywhere; }
+.dockset-displays [data-slot="select-item"] > span:last-child { min-width: 0; white-space: normal; }
 .dockset-note { padding: 0 4px; font-size: calc(12px * var(--ui-scale)); line-height: 1.55; color: var(--glass-text-muted); text-wrap: pretty; }
 .dockset-slider { display: flex; align-items: center; gap: 12px; width: min(270px, 52%); }
 .dockset-slider output { flex: none; width: 46px; text-align: right; font-size: calc(12px * var(--ui-scale)); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
@@ -6654,7 +6661,7 @@ html[data-dock-settings] body { background: linear-gradient(150deg, color-mix(in
 }
 @media (prefers-reduced-motion: reduce) {
   .dock-stack, .dockset-scroll, .dock-gap, .dockset-mini > span, .dockset-mini[data-hide] > span, .dockset-pointer { animation: none; }
-  html[data-dock-window] .dock, html[data-dock-window] .dock[data-tucked] { transition: none; }
+  .dock-item .dock-icon, html[data-dock-window] .dock, html[data-dock-window] .dock[data-tucked] { transition: none; }
 }
 
 /* 모바일 화면(src/web/mobile) */

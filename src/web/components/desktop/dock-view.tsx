@@ -9,7 +9,7 @@ import { AppIcon } from "./app-icons";
 import { useDockReorder } from "./use-dock-reorder";
 
 /** Dock을 그린다. 무엇이 열려 있고 누르면 무엇을 할지는 부르는 쪽이 정한다: 바탕화면의 Dock(dock.tsx)과 독바 창(src/web/dock.tsx). */
-export function DockView({ order, onReorder, bar, mouseX, size = 48, magnify = 80 / 48, side = "bottom", labels = true, bounce = true, mobile = false, held = false, menuFor = null, unread, isOpen, active, hasMenu, onLaunch, onMenu, onDragging, onInto, children }: {
+export function DockView({ order, onReorder, bar, mouseX, size = 48, magnify = 80 / 48, side = "bottom", labels = true, bounce = true, mobile = false, held = false, menuFor = null, unread, isOpen, active, hasMenu, onLaunch, onMenu, onDragging, onDropItem, children }: {
   order: AppId[]; onReorder: (order: AppId[]) => void;
   bar: RefObject<HTMLDivElement | null>; mouseX: MotionValue<number>; size?: number;
   /** 포인터를 올렸을 때 커지는 배율. 1이면 커지지 않는다. */
@@ -24,12 +24,11 @@ export function DockView({ order, onReorder, bar, mouseX, size = 48, magnify = 8
   held?: boolean; menuFor?: AppId | null;
   unread: number; isOpen: (id: AppId) => boolean; active: AppId | null; hasMenu: (id: AppId) => boolean;
   onLaunch: (id: AppId) => void; onMenu: (id: AppId, target: HTMLElement) => void; onDragging?: (dragging: boolean) => void;
-  /** 앱을 폴더([data-dock-group]) 위에 놓았다. */
-  onInto?: (id: AppId, group: string) => void;
+  onDropItem?: (id: AppId, target: HTMLElement | null) => void;
   /** 앱 아이콘 뒤에 붙는 것 */
   children?: ReactNode;
 }) {
-  const reorder = useDockReorder({ order, commit: onReorder, bar, mouseX, enabled: !mobile, side, onInto });
+  const reorder = useDockReorder({ order, commit: onReorder, bar, mouseX, enabled: !mobile, side, onDropItem });
   const dragging = reorder.dragging !== null;
   useEffect(() => { onDragging?.(dragging); }, [dragging]);
 

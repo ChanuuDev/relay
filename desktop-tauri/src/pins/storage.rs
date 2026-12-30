@@ -91,18 +91,14 @@ impl Shelf {
             Err(e) => return Err(e),
         };
         if !super::fits(&pins)
+            || !super::valid_tree(&pins)
             || pins.iter().enumerate().any(|(i, p)| {
                 p.id.is_empty()
                     || p.id.len() > 80
                     || !p.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
                     || pins[..i].iter().any(|old| old.id == p.id)
-                    || p.parent.as_ref().is_some_and(|id| {
-                        !pins
-                            .iter()
-                            .any(|g| &g.id == id && matches!(g.target, Target::Group))
-                    })
                     || match &p.target {
-                        Target::Group => p.parent.is_some(),
+                        Target::Group => false,
                         Target::App(app) => p.parent.is_none() || !crate::valid(app),
                         Target::File(file) => !file.is_absolute(),
                         Target::Shortcut(file) => {

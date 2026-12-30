@@ -392,10 +392,12 @@ async function check(previous, savedId) {
     await assert.rejects(edit("rename", { id: "app-calculator", name: "계산" }));
     await assert.rejects(edit("app", { app: "command", into: g1.id }));
 
-    // P11: put 그룹 안팎 이동 (파일 꺼내기 + 앱 꺼내기 + 그룹 중첩 거부)
+    // P11: put 그룹 안팎 이동 (파일 꺼내기 + 앱 꺼내기 + 그룹 중첩과 순환 거부)
     await edit("group");
     const g2 = (await pins()).find((p) => p.id !== g1.id);
-    await assert.rejects(edit("put", { id: g1.id, into: g2.id }));
+    await edit("put", { id: g1.id, into: g2.id });
+    await assert.rejects(edit("put", { id: g2.id, into: g1.id }));
+    await edit("put", { id: g1.id, into: null, index: 0 });
     await edit("put", { id: filePin.id, into: null, index: 0 });
     assert.equal((await pins())[0].id, filePin.id);
     await edit("put", { id: filePin.id, into: g1.id });
@@ -1334,6 +1336,52 @@ async function check(previous, savedId) {
     const content = "[InternetShortcut]\r\nURL=https://example.test/\r\n";
     if (!previous) {
       await writeFile(source, content);
+      const folder = join(dir, "PC-folder"), shortcut = join(dir, "editor.lnk");
+      await mkdir(folder);
+      execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TRIAL_LINK);$s.TargetPath=$env:TRIAL_TARGET;$s.Save()"],
+        { env: { ...env, TRIAL_LINK: shortcut, TRIAL_TARGET: source }, windowsHide: true });
+      const dockAction = (action, data) => dock.evaluate(({ action, data }) =>
+        window.__TAURI_INTERNALS__.invoke("dock", { action, data, scale: devicePixelRatio }), { action, data });
+      await edit("set", { change: { magnify: 100, fullEdge: true } });
+      assert.equal((await edit("ready")).settings.fullEdge, true);
+      const notesButton = dock.locator('[data-dock-item="notes"]');
+      await notesButton.waitFor({ state: "visible" });
+      await drop(dock, await notesButton.boundingBox(), { items: [], files: [shortcut, folder] });
+      await wait(async () => (await pins()).length === 2, "Windows shortcut and directory");
+      const [editor, directory] = await pins();
+      assert.equal(editor.name, "editor");
+      assert.equal(directory.kind, "folder");
+      assert.equal(directory.name, "PC-folder");
+      await dockAction("into", { pin: editor.id, group: "new", target: { pin: directory.id } });
+      const inner = (await pins())[0];
+      assert.deepEqual(inner.items.map((p) => p.name), ["PC-folder", "editor"]);
+      await dockAction("into", { app: "chat", group: "new", target: { app: "notes" } });
+      const outer = (await pins())[1];
+      await dockAction("into", { pin: inner.id, group: outer.id });
+      await dock.locator('[data-dock-group="' + outer.id + '"]').click({ timeout: 5000 });
+      const nested = await wait(() => find("/dock-stack"), "nested group");
+      await nested.waitForFunction(() => document.documentElement.dataset.previewReady === "stack");
+      await nested.bringToFront();
+      const settled = () => nested.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)).then(() => {}));
+      await nested.getByRole("dialog", { name: outer.name, exact: true }).waitFor({ timeout: 5000 });
+      await settled();
+      await nested.locator(".stack-item").filter({ hasText: inner.name }).click({ timeout: 5000 });
+      await nested.getByRole("dialog", { name: inner.name, exact: true }).waitFor({ timeout: 5000 });
+      await settled();
+      assert.equal(await nested.locator(".stack-item").count(), 2);
+      if (process.env.RELAY_SHOTS) {
+        await delay(400);
+        await nested.screenshot({ path: join(process.env.RELAY_SHOTS, "dock-nested.png") });
+      }
+      await nested.getByRole("button", { name: "뒤로" }).click();
+      await nested.getByRole("dialog", { name: outer.name, exact: true }).waitFor();
+      await dockAction("remove", { pin: outer.id });
+      assert.equal((await pins()).length, 0);
+      assert((await readFile(shortcut)).length > 0);
+      await dockAction("remove", { app: "chat" });
+      assert((await edit("ready")).settings.hidden.includes("chat"));
+      console.log("Windows shortcut, directory, nested stack, back and removal OK");
       await edit("group");
       const group = (await pins())[0].id;
       await edit("rename", { id: group, name: "자료" });

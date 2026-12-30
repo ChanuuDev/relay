@@ -131,7 +131,7 @@
         })
         .catch(failed);
     });
-    for (const action of ["arrange", "into", "open"]) {
+    for (const action of ["arrange", "into", "remove", "open"]) {
       addEventListener("relay:dock-" + action, ({ detail }) => send(action, detail).catch(failed));
     }
     addEventListener("relay:dock-activate", ({ detail }) => send("activate", detail).catch(failed));
