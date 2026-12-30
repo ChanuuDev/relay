@@ -258,6 +258,13 @@
 .m-switch > button:is([aria-selected="true"], [aria-checked="true"]) { border-color: var(--m-picked-edge); background: var(--m-picked); color: var(--m-picked-text); font-weight: 650; }
 
 /* 채팅 목록과 새 대화 창의 전환 단추. 긴 목록만 스크롤한다. */
+.m-chat-nav { position: relative; display: flex; flex: 1; min-width: 0; font-size: var(--fs-12); }
+.m-chat-nav > button { min-width: 0; padding-block: 6px; line-height: 1.35; letter-spacing: -.02em; word-break: keep-all; overflow-wrap: anywhere; }
+.m-chat-nav > button[aria-selected="true"] { color: var(--link); font-weight: 650; }
+.m-chat-nav::after { content: ""; position: absolute; bottom: 0; left: 0; width: calc(100% / 3); height: 2px; border-radius: var(--radius-pill); background: var(--link); transform: scaleX(.74); pointer-events: none; }
+.m-chat-nav:has(> :nth-child(2)[aria-selected="true"])::after { translate: 100% 0; }
+.m-chat-nav:has(> :nth-child(3)[aria-selected="true"])::after { translate: 200% 0; }
+.m-chat-tools + .m-find .m-search button { width: var(--touch); margin-right: -13px; }
 .m-switch.m-chat-tabs { flex: none; margin: 0 var(--m-gap) 10px; }
 .m-chat-tabs > button { min-height: 44px; padding-inline: 3px; font-size: var(--fs-12); word-break: keep-all; }
 .m-chat-new { height: min(66dvh, 560px); min-height: min(360px, calc(100dvh - 24px - var(--m-safe-top))); }
@@ -265,9 +272,10 @@
 .m-chat-new .m-row:has(:checked) { border-color: var(--m-picked-edge); background: var(--m-picked); }
 .m-chat-new .m-row input { flex: none; width: 20px; height: 20px; accent-color: var(--primary); }
 @media (prefers-reduced-motion: no-preference) {
-  .m-chat-tabs > button, .m-chat-new .m-row { transition: background-color .16s, border-color .16s, color .16s; }
+  .m-chat-nav::after { transition: translate .2s ease-out; }
+  .m-chat-nav > button, .m-chat-tabs > button, .m-chat-new .m-row { transition: background-color .16s, border-color .16s, color .16s; }
   .m-chat-new .m-primary { transition: opacity .16s, background-color .16s; }
-  .m-chat-tabs ~ [role="tabpanel"][data-state="active"] { animation: m-chat-list-in .16s ease-out; }
+  :is(.m-chat-tools, .m-chat-tabs) ~ [role="tabpanel"][data-state="active"] { animation: m-chat-list-in .16s ease-out; }
   @keyframes m-chat-list-in { from { opacity: 0; transform: translateY(5px); } }
 }
 .m-tasks { margin: 0 auto; padding: 4px 6px 4px 2px; list-style: none; }

@@ -150,8 +150,8 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .m-panel-list { display: flex; flex-direction: column; overflow: hidden; padding-inline: 0; padding-bottom: 0; }
 .m-panel-list > .m-slot { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .m-panel-foot { display: flex; flex: none; padding: 8px var(--m-gap) 18px; border-top: 1px solid var(--m-line); }
-.m-panel-foot button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 8px; min-height: 46px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--foreground); font: inherit; }
-.m-panel-foot button:active { background: var(--glass-control-hover); }
+:is(.m-panel-foot, .m-chat-nav) > button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 8px; min-height: 46px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--foreground); font: inherit; }
+:is(.m-panel-foot, .m-chat-nav) > button:active { background: var(--glass-control-hover); }
 .m-panel-foot svg { width: 19px; height: 19px; color: var(--muted-foreground); }
 .m-slot[hidden] { display: none; }
 .m-none { margin: 40px 0; color: var(--muted-foreground); text-align: center; }

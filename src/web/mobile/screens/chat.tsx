@@ -133,9 +133,12 @@ export function ChatList() {
   }
 
   return <Tabs.Root value={tab} onValueChange={(next) => { setTab(next); setQuery(""); }} asChild><nav className="m-list" aria-label="채팅 목록">
-    <div className="m-find">
-      <label className="m-search"><Search aria-hidden="true" /><input type="search" value={query} placeholder={search} aria-label={search} onChange={(event) => setQuery(event.target.value)} />
-        {query && <button type="button" aria-label="검색어 지우기" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>
+    <div className="m-find m-chat-tools">
+      <Tabs.List className="m-chat-nav" aria-label="채팅 보기">
+        <Tabs.Trigger value="recent">최근 대화</Tabs.Trigger>
+        <Tabs.Trigger value="spaces">스페이스</Tabs.Trigger>
+        <Tabs.Trigger value="bots">봇 목록</Tabs.Trigger>
+      </Tabs.List>
       <Dialog.Root>
         <Dialog.Trigger asChild><button type="button" className="m-add" aria-label="새 대화"><SquarePen aria-hidden="true" /></button></Dialog.Trigger>
         <Dialog.Portal>
@@ -148,11 +151,10 @@ export function ChatList() {
         </Dialog.Portal>
       </Dialog.Root>
     </div>
-    <Tabs.List className="m-switch m-chat-tabs" aria-label="채팅 보기">
-      <Tabs.Trigger value="recent">최근 대화</Tabs.Trigger>
-      <Tabs.Trigger value="spaces">스페이스</Tabs.Trigger>
-      <Tabs.Trigger value="bots">봇 목록</Tabs.Trigger>
-    </Tabs.List>
+    <div className="m-find">
+      <label className="m-search"><input type="search" value={query} placeholder={search} aria-label={search} onChange={(event) => setQuery(event.target.value)} />
+        {query ? <button type="button" aria-label="검색어 지우기" onClick={() => setQuery("")}><X aria-hidden="true" /></button> : <Search aria-hidden="true" />}</label>
+    </div>
     <Tabs.Content value="recent" className="m-list-scroll">
       {recent.length ? <ul className="m-rows m-threads" aria-label="최근 대화">{recent.map((thread) => {
         const picked = view.kind === "thread" && view.id === thread.id;
@@ -160,7 +162,7 @@ export function ChatList() {
           <BotMark id={thread.adapterId === NATIVE_ADAPTER ? nativeBotId(thread.targetId) : null} agent={thread.agent ?? agents.get(thread.targetId)} size={26} /><span>{thread.title}<small>{[thread.spaceId ? spaceNames.get(thread.spaceId) : null, thread.targetName, agoOf(thread.lastMessageAt)].filter(Boolean).join(" · ")}</small></span>
           {thread.asking ? <AskingMark /> : thread.state !== "idle" && <span className="chat-dot" data-state={thread.state} role="img" aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
         </button></li>;
-      })}</ul> : <p className="m-info-empty">{needle ? "찾는 대화가 없습니다." : status === "loading" ? "대화를 불러오는 중입니다." : "아직 나눈 대화가 없습니다. 검색 옆의 새 대화 버튼을 눌러 시작하세요."}</p>}
+      })}</ul> : <p className="m-info-empty">{needle ? "찾는 대화가 없습니다." : status === "loading" ? "대화를 불러오는 중입니다." : "아직 나눈 대화가 없습니다. 오른쪽 위의 새 대화 버튼을 눌러 시작하세요."}</p>}
     </Tabs.Content>
     <Tabs.Content value="spaces" className="m-list-scroll">
       {supported && <div className="m-info-label"><h3>스페이스</h3>
