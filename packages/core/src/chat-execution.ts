@@ -210,6 +210,26 @@ function parseActivity(value: unknown): ChatActivity | null {
   const item = object(value, "activity", 1_000_000);
   if (!item) return null;
   if (!Array.isArray(item.notes) || !Array.isArray(item.errors) || typeof item.tools !== "number") invalid("activity: 진행 과정 형식이 아닙니다.");
+  if (item.subagents !== undefined) {
+    const ids = new Set<string>();
+    for (const value of list(item.subagents, "activity.subagents", 32)) {
+      const agent = record(value, "서브에이전트");
+      const key = text(agent.id, "서브에이전트 ID", 200);
+      if (!key || ids.has(key) || !["running", "done", "failed", "stopped"].includes(agent.state as string)) invalid("서브에이전트의 ID 또는 상태가 잘못되었습니다.");
+      ids.add(key);
+      text(agent.name, "서브에이전트 이름", 160);
+      optionalText(agent.model, "서브에이전트 모델", 200);
+      for (const row of list(agent.steps, "서브에이전트 기록", 100)) {
+        const step = record(row, "서브에이전트 걸음");
+        if (step.kind === "tool") {
+          text(step.name, "도구 이름", 160);
+          optionalText(step.detail, "도구 설명", 1_000);
+          if (step.state !== undefined && !["running", "done", "failed"].includes(step.state as string)) invalid("서브에이전트의 도구 상태가 잘못되었습니다.");
+        } else if (step.kind === "request" || step.kind === "note" || step.kind === "error") text(step.text, "서브에이전트 대화", 24_000);
+        else invalid("서브에이전트의 기록 종류가 잘못되었습니다.");
+      }
+    }
+  }
   if (item.earlierNotes !== undefined) {
     const offset = integer(item.stepOffset, "activity.stepOffset");
     let previous = -1;

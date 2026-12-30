@@ -61,6 +61,16 @@ export type ChatStep = {
 
 export type EarlierNote = Extract<ChatStep, { kind: "note" }> & { index: number };
 
+/** 한 답변 안에서만 유효한 위임 기록. 부모의 글·도구 순번과 섞지 않는다. */
+export type ChatSubagent = {
+  id: string;
+  name: string;
+  model?: string;
+  state: ChatStepState | "stopped";
+  steps: ({ id?: string } & (ChatStep | { kind: "request"; text: string }))[];
+  truncated?: boolean;
+};
+
 /**
  * 봇이 답을 만드는 동안 한 일. 답의 마지막 글을 뺀 중간 글(notes)과 도구 호출 수, 방금 쓴 도구, 오류 줄이다.
  * steps는 같은 내용을 일어난 순서대로 늘어놓은 것이다(옛 기록에는 없다).
@@ -75,6 +85,7 @@ export type ChatActivity = {
   notes: string[];
   errors: string[];
   steps?: ChatStep[];
+  subagents?: ChatSubagent[];
   /** 최근 걸음 앞에 있던 중간 글. 도구 호출이 밀려나도 원래 자리에 보인다. */
   earlierNotes?: EarlierNote[];
   /** 긴 작업에서 보관 범위 앞쪽으로 밀려난 걸음 수. */

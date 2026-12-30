@@ -2,6 +2,7 @@ import path from "node:path";
 import { isChatNoReply, nativeBotMcpServers, type ChatAttachment, type NativeBot, type NativeBotRateWindow } from "@relay/core";
 import type { BotEngine } from "./engines";
 import { botPermissions, QUESTION_TOOL, rulePath, suggestRule } from "./permissions";
+import { agentOf, appendStep, finishDelegation, reduceChild, startDelegation } from "./subagents";
 import { clip, deny, isRecord, missSteer, numberOf, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineAsk, type EngineState } from "./progress";
 
 /**
@@ -176,7 +177,7 @@ export function askDetail(input: unknown): string | undefined {
 
 /**
  * 줄 하나를 읽어 진행 상태에 반영한다. JSON이 아닌 줄과 모르는 줄은 버린다.
- * 서브에이전트의 속 걸음(`parent_tool_use_id`가 붙은 줄)은 옮기지 않는다. 서브에이전트는 도구 걸음 하나로 보인다.
+ * 서브에이전트의 속 걸음은 부모의 도구 호출 하나와 분리해 둔다.
  */
 export function reduceLine(state: EngineState, line: string): void {
   const trimmed = line.trim();
@@ -189,6 +190,11 @@ export function reduceLine(state: EngineState, line: string): void {
   const progress = state.progress;
   progress.lines += 1;
   if (reduceAsk(state, event)) return;
+  const parent = textOf(event.parent_tool_use_id);
+  if (parent && (type === "assistant" || type === "user" || type === "result")) {
+    reduceChild(state, parent, event);
+    return;
+  }
 
   if (type === "steer.failed") {
     missSteer(state, typeof event.count === "number" ? event.count : 1);
@@ -218,6 +224,16 @@ export function reduceLine(state: EngineState, line: string): void {
   }
 
   if (type === "system") {
+    const task = textOf(event.tool_use_id);
+    if (task && (event.subtype === "task_started" || event.subtype === "task_progress" || event.subtype === "task_notification")) {
+      if (!progress.subagents?.some(agent => agent.id === task) && event.task_type !== "local_agent") return;
+      const agent = agentOf(state, task);
+      if (!agent) return;
+      if (event.subtype === "task_notification") agent.state = event.status === "failed" ? "failed" : event.status === "stopped" ? "stopped" : "done";
+      const text = textOf(event.summary) ?? (event.subtype === "task_progress" ? textOf(event.description) : null);
+      if (text) appendStep(agent, { kind: agent.state === "failed" ? "error" : "note", text });
+      return;
+    }
     if (event.subtype === "init") {
       if (progress.finished) {
         // 도는 중에 더한 말로 새 차례가 이어진다. 앞의 답은 남겨 두고 다음 답 앞에 잇는다.
@@ -254,7 +270,6 @@ export function reduceLine(state: EngineState, line: string): void {
   }
 
   if (type === "assistant" || type === "user") {
-    if (event.parent_tool_use_id) return;
     const message = isRecord(event.message) ? event.message : {};
     const content = Array.isArray(message.content) ? message.content
       : type === "assistant" && typeof message.content === "string" ? [{ type: "text", text: message.content }] : [];
@@ -272,6 +287,7 @@ export function reduceLine(state: EngineState, line: string): void {
           if (said) progress.reply = said;
         } else if (block.type === "tool_use") {
           pushTool(state, textOf(block.id), textOf(block.name) ?? "도구", block.input);
+          if (typeof block.id === "string" && typeof block.name === "string") startDelegation(state, block.id, block.name, block.input);
         }
       }
       return;
@@ -279,6 +295,7 @@ export function reduceLine(state: EngineState, line: string): void {
     for (const block of content) {
       if (!isRecord(block) || block.type !== "tool_result") continue;
       const known = state.byTool.get(textOf(block.tool_use_id) ?? "");
+      finishDelegation(state, block, event.tool_use_result);
       if (progress.asks.length) progress.asks = progress.asks.filter((item) => item.toolUseId !== block.tool_use_id);
       if (known && known.step.state === "running") known.step.state = block.is_error === true ? "failed" : "done";
     }
@@ -286,7 +303,6 @@ export function reduceLine(state: EngineState, line: string): void {
   }
 
   if (type === "result") {
-    if (event.parent_tool_use_id) return;
     progress.finished = true;
     progress.asks = [];
     progress.failed = event.is_error === true || (typeof event.subtype === "string" && event.subtype !== "success");

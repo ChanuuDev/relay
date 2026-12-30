@@ -394,11 +394,11 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
             {meter && <ContextRing {...meter} />}
           </>}
           <ComposerMore bot={relayBot} model={tune.model} effort={tune.effort} onEffort={(next) => void pickTune({ ...tune, effort: next })} context={meter} onFormat={(kind) => editor.current?.format(kind)} />
-          {working && ready && <button type="submit" className="chat-send" aria-label={queue ? "대기열에 보내기" : "말 더하기"} data-tooltip={queue ? "현재 작업이 끝난 뒤 전달합니다 (Enter)" : "하고 있는 일에 말을 더합니다 (Enter)"} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+          {working && ready && <button type="submit" className="chat-send" aria-label={queue ? "대기열에 보내기" : "말 더하기"} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
           {working && threadId
             ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}
-              data-tooltip={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
-            : <button type="submit" className="chat-send" aria-label="보내기" data-tooltip="보내기 (Enter)" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+              onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
+            : <button type="submit" className="chat-send" aria-label="보내기" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
         </div>
       </div>
     </div>

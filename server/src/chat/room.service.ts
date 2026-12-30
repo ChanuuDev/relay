@@ -957,7 +957,7 @@ export class RoomService {
       .where(and(eq(chatTurns.userId, room.userId), eq(chatThreads.roomId, room.id), inArray(chatTurns.state, LIVE)));
     const pending = new Map(live.map((item) => [item.turn.id, pendingOf(item.turn, item.runId)]));
     const callIds = rows.filter((row) => row.role === "call" && row.callId).map((row) => row.callId!);
-    const calls = new Map((callIds.length ? await tx.select({ id: chatRoomCalls.id, state: chatRoomCalls.state, error: chatRoomCalls.error }).from(chatRoomCalls).where(and(eq(chatRoomCalls.userId, room.userId), eq(chatRoomCalls.roomId, room.id), inArray(chatRoomCalls.id, callIds))) : []).map((row) => [row.id, row]));
+    const calls = new Map((callIds.length ? await tx.select({ id: chatRoomCalls.id, state: chatRoomCalls.state, error: chatRoomCalls.error, turnId: chatRoomCalls.turnId }).from(chatRoomCalls).where(and(eq(chatRoomCalls.userId, room.userId), eq(chatRoomCalls.roomId, room.id), inArray(chatRoomCalls.id, callIds))) : []).map((row) => [row.id, row]));
     return rows.map((row): ChatRoomMessage => {
       const base = { id: row.id, seq: row.seq, agendaId: row.agendaId, attachments: row.attachments, createdAt: row.createdAt.getTime() };
       if (row.role === "notice") return { ...base, role: "notice", text: "", updatedAt: base.createdAt, notice: row.notice! };
@@ -966,7 +966,7 @@ export class RoomService {
         return {
           // 결과 회신의 글은 바로 위에 있는 그 봇의 답을 다시 적은 것이라 화면에는 싣지 않는다.
           ...base, role: "call", text: kind === "report" ? "" : row.body, updatedAt: base.createdAt, to: row.targets, ...(row.botId ? { from: { botId: row.botId, name: row.botName ?? "봇" } } : {}),
-          call: { id: row.callId, kind, state: (call?.state ?? "done") as ChatRoomCallState, ...(call?.error ? { error: call.error } : {}), ...(kind === "schedule" ? { title: row.botName ?? "" } : {}) },
+          call: { id: row.callId, kind, state: (call?.state ?? "done") as ChatRoomCallState, ...(call?.turnId && (kind === "ask" || kind === "assign") ? { turnId: call.turnId } : {}), ...(call?.error ? { error: call.error } : {}), ...(kind === "schedule" ? { title: row.botName ?? "" } : {}) },
         };
       }
       if (row.role === "user") return { ...base, role: "user", text: row.body, updatedAt: base.createdAt, to: row.targets, ...(row.steered ? { steered: true } : {}) };

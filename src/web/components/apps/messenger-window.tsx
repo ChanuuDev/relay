@@ -33,6 +33,7 @@ import { ChatPictures } from "./chat-lightbox";
 import { SpaceDialogs, workDirText } from "./chat-spaces";
 import { UserBubble } from "./chat-text";
 import { ChatJump, ReplyVia, RoomReply, type ReplyActions } from "./chat-window";
+import { roomAgents, RoomAgentBar, RoomAgentLink } from "./chat-subagents";
 import { RoomRulesDialog } from "./messenger-rules";
 import { RoomSchedulesDialog } from "./messenger-schedules";
 
@@ -540,7 +541,7 @@ const CALL_KINDS = {
 const CALL_STATES: Partial<Record<ChatRoomCallState, string>> = { waiting: "차례를 기다리는 중", cancelled: "보내지 않음", failed: "끝내지 못함" };
 
 /** 봇이 봇에게 건 말(맡긴 일, 질문·검토 요청)과 예약이 시킨 말. 사용자의 말과 구분해 보인다. 돌려준 결과는 답과 중복되므로 한 줄로만 남긴다. */
-function CallLine({ message, agenda }: { message: ChatRoomMessage; agenda?: number }) {
+function CallLine({ message, agenda, children }: { message: ChatRoomMessage; agenda?: number; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const call = message.call;
   if (!call) return null;
@@ -563,6 +564,7 @@ function CallLine({ message, agenda }: { message: ChatRoomMessage; agenda?: numb
     </button>
     {open && <>
       <p className="msgr-call-text">{message.text}</p>
+      {children}
       {call.error && (call.state === "failed" || call.state === "cancelled") && <p className="msgr-call-error">{call.error}</p>}
     </>}
   </article>;
@@ -581,6 +583,7 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
     return topic ? all.filter((message) => message.agendaId === topic.id) : all;
   }, [detail?.messages, topic]);
   const timeline = useMemo(() => roomTimeline(messages), [messages]);
+  const { agents, current } = useMemo(() => roomAgents(messages), [messages]);
   const agendas = detail?.agendas ?? [];
   const numbers = useMemo(() => new Map(agendas.map((agenda) => [agenda.id, agenda.number])), [agendas]);
   const engines = useMemo(() => new Map(room.bots.map((bot) => [bot.botId, bot.engine])), [room.bots]);
@@ -622,7 +625,10 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
             }
             const agenda = message.agendaId !== before && before !== undefined && message.agendaId ? numbers.get(message.agendaId) : undefined;
             before = message.agendaId;
-            if (message.role === "call") return <CallLine key={message.id} message={message} agenda={agenda} />;
+            if (message.role === "call") {
+              const agent = agents.get(message.id);
+              return <CallLine key={message.id} message={message} agenda={agenda}>{agent && <RoomAgentLink agent={agent} />}</CallLine>;
+            }
             if (message.role === "user") return <article key={message.id} className="chat-msg" data-message-id={message.id} data-role="user" aria-label="내가 보낸 말">
               <AttachmentChips items={message.attachments} />
               {message.text && <div className="chat-bubble-line"><UserBubble text={message.text} attachments={message.attachments} relayBotId={null} /></div>}
@@ -641,7 +647,7 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
     </div>
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
     <ChatJump view={view} />
-    <div className="chat-dock" ref={view.dock}>{children}</div>
+    <div className="chat-dock" ref={view.dock}><RoomAgentBar key={topic?.id ?? room.id} agents={current} />{children}</div>
   </div>;
 }
 
@@ -826,10 +832,10 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
         </Popover.Root>
         {agenda && <span className="msgr-composer-agenda" data-tooltip="이 주제에 이어 보냅니다">주제 #{agenda.number}</span>}
         <div className="chat-tools-end">
-          {working && ready && steering && <button type="submit" className="chat-send" aria-label="말 더하기" data-tooltip="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+          {working && ready && steering && <button type="submit" className="chat-send" aria-label="말 더하기" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
           {working && !problem && (!ready || steering)
-            ? <button type="button" className="chat-send" data-kind="stop" aria-label="답하는 봇 모두 멈추기" data-tooltip="답하는 봇을 모두 멈춥니다 (지금까지 한 일은 남습니다)" onClick={stopAll}><Square aria-hidden="true" /></button>
-            : <button type="submit" className="chat-send" aria-label="보내기" data-tooltip="보내기 (Enter)" disabled={!ready} data-busy={posting || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+            ? <button type="button" className="chat-send" data-kind="stop" aria-label="답하는 봇 모두 멈추기" onClick={stopAll}><Square aria-hidden="true" /></button>
+            : <button type="submit" className="chat-send" aria-label="보내기" disabled={!ready} data-busy={posting || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
         </div>
       </div>
     </div>

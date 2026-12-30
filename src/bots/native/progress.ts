@@ -1,4 +1,4 @@
-import { CHAT_ANSWERS, isChatNoReply, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type EarlierNote, type NativeBotRate } from "@relay/core";
+import { CHAT_ANSWERS, isChatNoReply, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type ChatSubagent, type EarlierNote, type NativeBotRate } from "@relay/core";
 import { ASK_OUTCOMES, type AskOutcome } from "./asks";
 import { denialOf } from "./permissions";
 
@@ -20,6 +20,7 @@ export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 
 /** 줄을 읽어 쌓는 진행 상태. */
 export type EngineProgress = {
+  subagents?: ChatSubagent[];
   steps: ChatStep[];
   stepOffset: number;
   noteSteps: EarlierNote[];
@@ -342,6 +343,39 @@ export function parseRateLimitReset(error: string, nowMs = Date.now()): number |
 /** 화면에 보일 물음. 답을 적고 닫히기를 기다리는 물음은 빼고, 답할 때만 쓰는 값은 싣지 않는다. */
 const shown = (asks: readonly EngineAsk[]): ChatAsk[] => asks.filter((ask) => !ask.sent).map(({ toolUseId: _toolUseId, input: _input, sent: _sent, ...ask }) => ask);
 
+/** 원격 진행 보고 크기 안에서 처음 맡긴 말과 최신 기록을 우선한다. 실행 중인 원본은 건드리지 않는다. */
+function subagentSnapshots(agents: ChatSubagent[], final: boolean): ChatSubagent[] {
+  const share = Math.floor(144_000 / agents.length);
+  return agents.map(agent => {
+    const state = final && agent.state === "running" ? "stopped" : agent.state;
+    const steps: ChatSubagent["steps"] = [];
+    let left = share;
+    let truncated = agent.truncated;
+    const copy = (original: ChatSubagent["steps"][number]) => {
+      const step = { ...original };
+      if (step.kind === "tool") {
+        if (step.state === "running" && state !== "running") delete step.state;
+      } else {
+        const size = JSON.stringify(step.text).length;
+        if (size > share / 3) {
+          step.text = clip(step.text, Math.floor(Array.from(step.text).length * share / (3 * size)));
+          truncated = true;
+        }
+      }
+      left -= JSON.stringify(step).length + 1;
+      return step;
+    };
+    const first = agent.steps[0]?.kind === "request" ? copy(agent.steps[0]) : null;
+    for (let i = agent.steps.length - 1; i >= (first ? 1 : 0); i--) {
+      const step = copy(agent.steps[i]!);
+      if (left < 0) { truncated = true; break; }
+      steps.unshift(step);
+    }
+    if (first) steps.unshift(first);
+    return { ...agent, state, steps, ...(truncated ? { truncated } : {}) };
+  });
+}
+
 /**
  * 화면에 보일 진행 과정. final이면 차례가 끝난 것이다:
  * 마지막 글은 답이므로 걸음에서 빼고, 실행 중으로 남은 도구는 끝난 것으로(실패한 차례면 실패로) 적는다.
@@ -387,6 +421,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
   };
   return {
     tools: progress.tools,
+    ...(progress.subagents?.length ? { subagents: subagentSnapshots(progress.subagents, Boolean(options.final || options.queued)) } : {}),
     ...(progress.lastTool ? { lastTool: progress.lastTool } : {}),
     notes: notes.slice(-NOTES_KEPT),
     errors: progress.errors.slice(-ERRORS_KEPT),

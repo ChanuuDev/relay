@@ -570,6 +570,13 @@ test("매니저가 일을 맡기고 봇이 검토를 요청하면 누가 누구�
     .toEqual(["user", "기획 봇", "assign:done", "개발 봇", "report:done", "기획 봇"]);
   // 매니저는 돌아온 결과를 읽고 답한다.
   expect(reported.messages.at(-1)!.text).toContain("맡은 일을 끝냈습니다");
+  const agents = page.getByRole("dialog", { name: /서브에이전트/ });
+  await app.locator(".subagent-bar").click();
+  await expect(agents.locator('.subagent-message[data-kind="request"]')).toContainText("결제 재시도 로직을 고쳐 줘");
+  await expect(agents.locator('.subagent-message[data-kind="note"]').last()).toContainText(reported.messages.find(m => m.botId === dev.id && m.role === "bot")!.text);
+  await shot(agents, "subagent-messenger");
+  await page.keyboard.press("Escape");
+  await expect(agents).toHaveCount(0);
 
   // 참여 봇은 일을 맡기지 못하고, 묻거나 검토를 요청한다. 답은 기다렸다가 그 자리에서 받는다.
   const work = reported.messages.find((message) => message.role === "bot" && message.botId === dev.id)!;
@@ -587,7 +594,12 @@ test("매니저가 일을 맡기고 봇이 검토를 요청하면 누가 누구�
   await expect(question.locator(".msgr-call-text")).toHaveCount(0);
   await question.getByRole("button").click();
   await expect(question.locator(".msgr-call-text")).toHaveText("이 변경을 검토해 줘");
-  await question.getByRole("button").click();
+  await question.locator(".subagent-history").click();
+  await expect(agents).toContainText(asked.data.call.reply);
+  await expect(agents.locator(".subagent-meta")).toContainText("검토 봇");
+  await agents.getByRole("button", { name: "작업 기록 닫기" }).click();
+  await expect(agents).toHaveCount(0);
+  await question.locator(".msgr-call-head").click();
   await expect(question.locator(".msgr-call-text")).toHaveCount(0);
   await expect(replies).toHaveCount(4);
   // 기다려 받은 답은 새 차례를 만들지 않는다.

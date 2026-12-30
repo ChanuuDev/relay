@@ -1,5 +1,6 @@
 import type { BotEngine, EngineTurn } from "./engines";
 import { codexContext } from "./codex-session";
+import { agentOf, appendStep } from "./subagents";
 import { clip, deny, endTool, isRecord, missSteer, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineState } from "./progress";
 
 /** app-server 한 프로세스에서 세션을 열고, 같은 차례에 추가 입력을 전달한다. */
@@ -77,6 +78,30 @@ export function reduceCodex(state: EngineState, line: string): void {
   };
 
   switch (event.type) {
+    case "relay.subagent": {
+      const id = textOf(event.id);
+      if (!id) return;
+      const known = progress.subagents?.find(agent => agent.id === id);
+      const agent = agentOf(state, id, textOf(event.name) ?? (!known || known.name.startsWith("서브에이전트 ") ? textOf(event.path) : null) ?? undefined, textOf(event.model));
+      if (!agent) return;
+      const status = event.state;
+      if (status === "running" || status === "done" || status === "failed" || status === "stopped") {
+        if (status !== "stopped" || agent.state === "running") agent.state = status;
+      }
+      const prompt = textOf(event.prompt), reply = textOf(event.reply);
+      if (prompt) appendStep(agent, { kind: "request", id: textOf(event.requestId) ?? undefined, text: prompt });
+      if (reply) appendStep(agent, { kind: status === "failed" ? "error" : "note", text: reply });
+      const step = event.step;
+      if (!isRecord(step)) return;
+      const key = textOf(step.id) ?? undefined;
+      if (step.kind === "tool" && typeof step.name === "string") {
+        appendStep(agent, { kind: "tool", id: key, name: clip(step.name, 80), detail: textOf(step.detail) ?? undefined,
+          state: step.state === "done" || step.state === "running" || step.state === "failed" ? step.state : undefined });
+      } else if ((step.kind === "note" || step.kind === "request") && typeof step.text === "string") {
+        appendStep(agent, { kind: step.kind, id: key, text: step.text });
+      }
+      return;
+    }
     case "steer.failed":
       missSteer(state, typeof event.count === "number" ? event.count : 1);
       return;

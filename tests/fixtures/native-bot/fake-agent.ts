@@ -122,6 +122,23 @@ if (scenario === "limit") {
 }
 if (scenario === "crash") { process.stderr.write("first line\nboom: agent crashed\n"); process.exit(3); }
 if (scenario === "slow") await sleep(60_000);
+if (askedOf(said).includes("#agents")) {
+  emit({ type: "assistant", message: { content: [
+    { type: "tool_use", id: "coat", name: "Agent", input: { name: "Harvey", description: "의상 확인", prompt: "앞치마와 옆머리 선이 겹치는 곳을 확인해 주세요." } },
+    { type: "tool_use", id: "shoe", name: "Agent", input: { name: "Aristotle", description: "신발 확인", prompt: "신발과 발목의 연결을 확인해 주세요." } },
+  ] } });
+  emit({ type: "assistant", parent_tool_use_id: "coat", message: { model: "demo-model", content: [
+    { type: "text", text: "정면과 측면의 의상 메시를 비교하고 있습니다." },
+    { type: "tool_use", id: "check", name: "Read", input: { file_path: "character/apron.json" } },
+  ] } });
+  emit({ type: "user", parent_tool_use_id: "coat", message: { content: [{ type: "tool_result", tool_use_id: "check", content: "raw output" }] } });
+  emit({ type: "assistant", parent_tool_use_id: "shoe", message: { content: [{ type: "text", text: "발목의 연결 부분을 확인했습니다." }] } });
+  await waitFor(() => words.length > 1, 30_000);
+  emit({ type: "user", message: { content: [
+    { type: "tool_result", tool_use_id: "coat", content: "앞치마 끈과 머리카락 사이에 간격이 있습니다." },
+    { type: "tool_result", tool_use_id: "shoe", is_error: true, content: "신발 파일을 열지 못했습니다." },
+  ] } });
+}
 if (scenario === "pulse") {
   // 무응답 제한보다 총 실행 시간이 길어도 주기적으로 진행 출력이 있으면 끊기지 않아야 한다.
   for (let i = 0; i < 8; i += 1) {

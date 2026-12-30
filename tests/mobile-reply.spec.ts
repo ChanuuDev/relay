@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { api, useFakeAgents } from "./chat-helpers";
 import { appView, fingers, openMobile, phone, seedChat } from "./mobile-helpers";
-import { env, ready } from "./web-helpers";
+import { env, ready, shot } from "./web-helpers";
 
 useFakeAgents();
 test.use(phone());
@@ -16,6 +16,28 @@ async function conversation(page: Page, text: string) {
   await expect(chat.locator(".chat-reply")).toBeVisible();
   return chat;
 }
+
+test("모바일 서브에이전트 표시를 눌러 대화를 바꾸고 닫아도 입력은 유지된다", async ({ page }) => {
+  const chat = await conversation(page, "작업 준비");
+  const input = chat.getByLabel("보낼 말");
+  await input.fill("의상과 신발을 확인해 주세요 #agents");
+  await chat.getByRole("button", { name: "보내기", exact: true }).tap();
+  const bar = chat.locator(".subagent-bar");
+  await expect(bar).toContainText("2명 작업 중", { timeout: 25_000 });
+  await input.fill("이어서 확인할 내용");
+  expect(await bar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await bar.tap();
+  const dialog = page.getByRole("dialog", { name: /서브에이전트/ });
+  await expect(dialog).toContainText("의상 메시");
+  await dialog.getByRole("button", { name: /Aristotle/ }).tap();
+  await expect(dialog).toContainText("발목의 연결 부분");
+  await shot(page, "subagent-mobile");
+  await dialog.getByRole("button", { name: "작업 기록 닫기" }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(input).toContainText("이어서 확인할 내용");
+  await chat.getByRole("button", { name: "말 더하기" }).tap();
+  await expect(bar).toContainText("1명 실패");
+});
 
 async function zoom(page: Page, canvas: Locator) {
   const gesture = await fingers(page);

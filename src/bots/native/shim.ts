@@ -193,7 +193,7 @@ function feedInput(stdin: Writable, first: string, control: string, outFile: str
       try { event = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
       const { type, subtype } = event;
       // 더한 말이 답이 나온 뒤에 닿았으면 새 차례가 이어진다. 그 답까지 기다린다.
-      if (type === "result") closeAt = Date.now() + (noticeResult(event) ? NOTICE_MS : talked ? LINGER_MS : 0);
+      if (type === "result" && !event.parent_tool_use_id) closeAt = Date.now() + (noticeResult(event) ? NOTICE_MS : talked ? LINGER_MS : 0);
       else if (type === "assistant" || (type === "system" && subtype === "init")) closeAt = null;
     }
     if (!closed && closeAt !== null && Date.now() >= closeAt) close();

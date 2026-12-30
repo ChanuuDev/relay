@@ -55,6 +55,87 @@ describe("Codex 실시간 스티어링 (codexLive)", () => {
     return { stdin, stdout, sent, emitted, forward, reply, tick, startTurn, sealCalls: () => sealCalls };
   }
 
+  test("서브에이전트 두 명의 공개 대화·도구만 모으고 조회 실패와 자식 종료는 부모를 끝내지 않는다", async () => {
+    const h = harness();
+    await h.startTurn();
+    const item = (value: object, threadId = "thr_1", turnId = "trn_1") =>
+      h.reply({ method: "item/completed", params: { threadId, turnId, item: value } });
+    const child = { type: "subAgentActivity", kind: "started", agentThreadId: "A", agentPath: "/root/coat", model: "test-model" };
+    item({ ...child, agentThreadId: "old" }, "thr_1", "old-turn");
+    item(child);
+    item({ type: "collabAgentToolCall", senderThreadId: "thr_1", id: "spawn", tool: "spawnAgent", receiverThreadIds: ["A"], prompt: "의상 확인", agentsStates: { A: { status: "running" } } });
+    item({ ...child, agentThreadId: "B", agentPath: "/root/shoe" });
+    await h.tick();
+    const reads = h.sent.filter(entry => entry.method === "thread/read" || entry.method === "thread/turns/list");
+    expect(reads).toHaveLength(4);
+    for (const req of reads) {
+      const id = (req.params as { threadId: string }).threadId;
+      if (req.method === "thread/read") h.reply({ id: req.id, result: { thread: { id, agentNickname: id === "A" ? "Harvey" : "Aristotle" } } });
+      else if (id === "B") h.reply({ id: req.id, error: { message: "조회 실패" } });
+      else h.reply({ id: req.id, result: { data: [{ id: "child-turn", rootTurnId: "trn_1", items: [
+        { type: "userMessage", id: "input", content: [{ type: "text", text: "의상 확인" }] },
+        { type: "reasoning", text: "private" },
+        { type: "commandExecution", command: "ls", id: "cmd", status: "completed", aggregatedOutput: "private" },
+        { type: "agentMessage", text: "확인했습니다", id: "msg" },
+      ] }] } });
+    }
+    item({ type: "agentMessage", text: "확인했습니다", id: "msg" }, "A", "child-turn");
+    item({ type: "agentMessage", text: "private" }, "other");
+    item({ type: "agentMessage", text: "신발 확인 중", id: "msg" }, "B");
+    h.reply({ method: "turn/completed", params: { threadId: "A", turn: { id: "child-turn", status: "completed" } } });
+    item({ type: "collabAgentToolCall", senderThreadId: "thr_1", tool: "wait", receiverThreadIds: ["A"], agentsStates: { A: { status: "completed", message: "확인했습니다" } } });
+    item({ type: "agentMessage", text: "메인 답변" });
+    h.reply({ method: "turn/completed", params: { threadId: "thr_1", turn: { id: "trn_1", status: "completed" } } });
+    await h.tick();
+    const state = createEngineState();
+    for (const event of h.emitted) reduceCodex(state, JSON.stringify(event));
+    expect(JSON.stringify(h.emitted)).not.toContain("private");
+    expect(state.progress).toMatchObject({ failed: false, reply: "메인 답변", tools: 0, notes: ["메인 답변"] });
+    const agents = activityOf(state.progress, { final: true }).subagents!;
+    expect(agents).toMatchObject([
+      { name: "Harvey", state: "done", model: "test-model", steps: [
+        { kind: "request", text: "의상 확인" }, { kind: "tool", name: "Bash", detail: "ls", state: "done" }, { kind: "note", text: "확인했습니다" },
+      ] },
+      { name: "Aristotle", state: "stopped", steps: [{ text: "신발 확인 중" }] },
+    ]);
+    expect(agents[0]!.steps).toHaveLength(3);
+  });
+
+  test("Codex 하위 스레드의 생성 정보로 부모를 확인하고 이전 차례와 다른 부모의 기록을 제외한다", async () => {
+    const h = harness();
+    await h.startTurn();
+    for (const id of ["child", "foreign"]) {
+      const thread_spawn = { parent_thread_id: id === "child" ? "thr_1" : "other", agent_nickname: "Harvey" };
+      h.reply({ method: "thread/started", params: { thread: { id, parentThreadId: null, source: { subAgent: { thread_spawn } } } } });
+    }
+    await h.tick();
+    const reads = h.sent.filter(entry => entry.method === "thread/turns/list");
+    expect(reads.map(entry => entry.params)).toMatchObject([{ threadId: "child" }]);
+    h.reply({ id: reads[0]!.id, result: { data: [{ id: "previous", rootTurnId: "old", items: [{ type: "agentMessage", text: "이전 내용" }] }] } });
+    h.reply({ method: "turn/completed", params: { threadId: "thr_1", turn: { id: "trn_1", status: "completed" } } });
+    await h.tick();
+    const state = createEngineState();
+    for (const event of h.emitted) reduceCodex(state, JSON.stringify(event));
+    expect(state.progress.subagents).toMatchObject([{ id: "child", name: "Harvey", steps: [] }]);
+  });
+
+  test("서브에이전트로 실행한 Claude CLI의 지시와 공개 결과만 기존 Bash 기록에 더한다", async () => {
+    const h = harness();
+    await h.startTurn();
+    for (const [i, command] of ['bash -lc \'claude -p "레이아웃 확인"\'', "rg claude -p", "claude --version", "claude -p test && cat log"].entries()) {
+      const item = { type: "commandExecution", id: "cmd" + i, command, aggregatedOutput: i ? "private" : '{"type":"result","result":"정상입니다"}', status: "completed" };
+      h.reply({ method: "item/completed", params: { threadId: "thr_1", turnId: "trn_1", item } });
+    }
+    h.reply({ method: "turn/completed", params: { threadId: "thr_1", turn: { id: "trn_1", status: "completed" } } });
+    await h.tick();
+    const state = createEngineState();
+    for (const event of h.emitted) reduceCodex(state, JSON.stringify(event));
+    expect(JSON.stringify(h.emitted)).not.toContain("private");
+    expect(state.progress.tools).toBe(4);
+    expect(state.progress.subagents).toHaveLength(1);
+    expect(state.progress.subagents?.[0]).toMatchObject({ state: "done", name: "Claude", steps: [{ text: "레이아웃 확인" }, { text: "정상입니다" }] });
+  });
+
   test("컨텍스트 정리는 빈 응답이나 다른 차례의 완료만으로 성공하지 않는다", async () => {
     const h = harness([], true);
     h.reply({ id: 1, result: {} });

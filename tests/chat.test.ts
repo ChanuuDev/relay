@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   CHAT_FIRST_NOTE, chatPreviewOf, chatStepsOf, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, executionNoteBatch, isChatNoReply,
-  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, steerActivity, type ChatMessage, type ChatRoomMessage, type ChatStep,
+  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, parseExecutionReport, steerActivity, type ChatMessage, type ChatRoomMessage, type ChatStep,
 } from "@relay/core";
 import { chatProgress, progressSegments, roomTimeline, stepRuns } from "../src/web/lib/chat-progress";
 import { keepRecent } from "../src/web/lib/recent";
@@ -10,6 +10,17 @@ import { activityOf, createEngineState, pushNote, pushTool } from "../src/bots/n
 import { fixture } from "./helpers";
 
 describe("채팅 코어", () => {
+  test("원격 서브에이전트의 중복 ID와 손상된 진행 기록을 거절한다", () => {
+    const report = (subagents: unknown[]) => parseExecutionReport({
+      threadId: "thread", turnId: "turn", runId: "run", generation: 1, seq: 1,
+      event: { kind: "progress", activity: { tools: 0, notes: [], errors: [], subagents } },
+    });
+    const child = { id: "tool:cmd", name: "Claude", state: "done", steps: [{ kind: "note", text: "완료" }] };
+    expect(report([child]).event).toMatchObject({ activity: { subagents: [child] } });
+    expect(() => report([child, child])).toThrow(/서브에이전트/);
+    expect(() => report([{ ...child, steps: [{ kind: "note", text: {} }] }])).toThrow(/서브에이전트/);
+  });
+
   test("메신저는 동시에 시작한 두 봇의 진행과 호출, 늦게 도착한 답을 시간순으로 한 번씩 보인다", () => {
     const reply: ChatRoomMessage = {
       id: "a", seq: 1, role: "bot", agendaId: null, text: "A", state: "done", attachments: [], createdAt: 10, updatedAt: 80,

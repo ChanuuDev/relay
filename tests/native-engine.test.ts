@@ -301,7 +301,7 @@ describe("Claude 엔진: 줄 읽기", () => {
     expect(state.progress.error).toContain("No conversation found");
   });
 
-  test("JSON이 아닌 줄·모르는 줄·서브에이전트의 속 걸음은 버리고, 실패한 차례의 글은 답이 아니라 오류가 된다", () => {
+  test("서브에이전트의 속 걸음을 분리하고, 실패한 차례의 글은 오류가 된다", () => {
     const state = createEngineState();
     const feed = (value: unknown) => reduceLine(state, typeof value === "string" ? value : JSON.stringify(value));
     feed("warning: something on stdout");
@@ -312,12 +312,53 @@ describe("Claude 엔진: 줄 읽기", () => {
     feed({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "" }] }, parent_tool_use_id: "t1" });
     feed({ type: "assistant", message: { content: [{ type: "text", text: "NO_REPLY" }] }, parent_tool_use_id: null });
     expect(activityOf(state.progress).steps).toEqual([{ kind: "tool", name: "Task", state: "running", detail: "코드 찾기" }]);
+    expect(activityOf(state.progress).subagents).toMatchObject([{ name: "코드 찾기", state: "running", steps: [
+      { kind: "request", text: "..." }, { kind: "tool", name: "Grep", detail: "x", state: "done" },
+    ] }]);
     feed({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1796964600, unifiedWindows: { five_hour: { utilization: 1, status: "rejected" } } } });
     expect(isRateLimited(state.progress.rate)).toBe(true);
     feed({ type: "result", subtype: "success", is_error: true, result: "API Error: 429 한도에 걸렸습니다", num_turns: 1, permission_denials: [{ tool_name: "Bash", tool_use_id: "t9", tool_input: { command: "npm test" } }] });
     expect(state.progress).toMatchObject({ finished: true, failed: true, reply: "", error: "API Error: 429 한도에 걸렸습니다", sessionMissing: false });
     expect(state.progress.denials).toEqual([{ tool: "Bash", detail: "npm test", rule: "Bash(npm test *)" }]);
     expect(activityOf(state.progress, { final: true }).steps).toEqual([{ kind: "tool", name: "Task", state: "failed", detail: "코드 찾기" }]);
+  });
+
+  test("서브에이전트로 부른 Codex와 Claude 하위 작업의 대화·실패·재시작을 분리한다", () => {
+    const state = createEngineState();
+    const feed = (event: object) => reduceLine(state, JSON.stringify(event));
+    feed({ type: "assistant", message: { model: "parent", content: [
+      { type: "tool_use", name: "Bash", id: "cmd", input: { command: 'codex exec "검토해 주세요"' } },
+      { type: "tool_use", name: "Agent", id: "task", input: { name: "검수", prompt: "문구 확인" } },
+    ] } });
+    feed({ type: "assistant", parent_tool_use_id: "task", message: { model: "child", content: [
+      { type: "thinking", text: "private" }, { type: "text", text: "확인 중" },
+    ] } });
+    feed({ type: "result", parent_tool_use_id: "task", subtype: "error", is_error: true, result: "파일 없음" });
+    feed({ type: "user", message: { content: [
+      { type: "tool_result", tool_use_id: "cmd", content: '{"type":"item.completed","item":{"type":"reasoning","text":"private"}}\n{"type":"item.completed","item":{"type":"agent_message","text":"검토 완료"}}' },
+      { type: "tool_result", tool_use_id: "task", is_error: true, content: "파일 없음" },
+    ] } });
+    const saved = activityOf(state.progress);
+    expect(state.progress).toMatchObject({ finished: false, failed: false, model: "parent", notes: [], tools: 2 });
+    expect(JSON.stringify(saved)).not.toContain("private");
+    expect(saved.subagents).toMatchObject([
+      { name: "Codex", state: "done", steps: [{ text: "검토해 주세요" }, { text: "검토 완료" }] },
+      { name: "검수", model: "child", state: "failed", steps: [{ text: "문구 확인" }, { text: "확인 중" }, { kind: "error", text: "파일 없음" }] },
+    ]);
+    feed({ type: "relay_retry" });
+    expect(activityOf(state.progress).subagents).toBeUndefined();
+  });
+
+  test("서브에이전트 기록은 원격 보고 한도 안에 첫 지시와 최신 글을 남긴다", () => {
+    const state = createEngineState();
+    for (let i = 0; i < 12; i++) {
+      const id = "child" + i;
+      reduceLine(state, JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Agent", input: { prompt: "처음" } }] } }));
+      for (let j = 0; j < 10; j++) reduceLine(state, JSON.stringify({ type: "assistant", parent_tool_use_id: id, message: { content: String(j) + "중".repeat(6000) } }));
+    }
+    const saved = activityOf(state.progress);
+    expect(JSON.stringify(saved.subagents).length).toBeLessThan(160_000);
+    expect(saved.subagents?.every(agent => agent.truncated && agent.steps[0]?.kind === "request" && JSON.stringify(agent.steps.at(-1)).includes("9중"))).toBe(true);
   });
 
   test("도구의 내용 한 줄: 명령은 한 줄로, 긴 경로는 파일 이름 쪽을 남긴다", () => {

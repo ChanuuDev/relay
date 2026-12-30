@@ -3,6 +3,7 @@ import { createInterface, type Interface } from "node:readline";
 import { MAX_CHAT_ASK_QUESTIONS } from "@relay/core";
 import { answerText, askQuestion, type AskDesk, type AskReply, type RunAsks } from "./asks";
 import { isRecord, textOf } from "./progress";
+import { codexAgents } from "./codex-agents";
 
 type Json = Record<string, unknown>;
 /** 지킴이가 물음을 맡는 실행에서만 준다. 없으면 app-server의 요청을 모두 받지 않는다(옛 실행). */
@@ -47,6 +48,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
   const send = (message: Json) => stdin.write(JSON.stringify(message) + "\n");
   const opened = keep?.opened;
   let threadId = opened?.threadId ?? "", turnId = "", seq = opened?.seq ?? 10, finished = false, sealed = false;
+  const agents = codexAgents(send, emit, () => ++seq);
   /** 이 차례를 시작한 요청의 번호. 열어 둔 세션에서는 앞 차례의 번호 뒤로 이어 센다. */
   let startId = 4;
   let compacted = false;
@@ -114,6 +116,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
   const finish = (event: Json) => {
     if (finished) return;
     finished = true;
+    agents.stop();
     asks?.desk.end();
     flushMissed();
     emit(event);
@@ -195,6 +198,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
     if (typeof id === "number" && id <= floor) return;
     if (typeof id === "number" && notes.delete(id)) return;
+    if (agents.receive(id, method, params, result)) return;
     if (method === "serverRequest/resolved") {
       // 우리가 답한 요청도 이 알림으로 온다. 아직 열려 있는 물음만 app-server가 거둔 것이다.
       const askId = byRequest.get(requestKey(params.requestId));
@@ -258,6 +262,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       if (compact) return; // 정리 요청은 빈 응답 뒤 turn/started 알림에서 작업 번호를 받는다.
       if (!isRecord(result.turn) || typeof result.turn.id !== "string") return fail("Codex 작업을 시작하지 못했습니다.");
       turnId = result.turn.id;
+      agents.start(threadId, turnId, result.turn.startedAt);
       emit({ type: "turn.started" });
       forward([]);
     } else if (typeof id === "number" && pending.delete(id)) {
@@ -285,6 +290,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
   };
   const onClose = () => {
+    agents.stop();
     asks?.desk.end();
     if (!finished) {
       flushMissed();

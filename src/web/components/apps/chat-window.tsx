@@ -36,6 +36,7 @@ import { withParticle } from "../../lib/format";
 import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useListedBots } from "./chat-bots";
 import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-composer";
+import { SubagentBar, SubagentLink } from "./chat-subagents";
 import { BotSettingsDialog } from "./chat-bot-settings";
 import { ChatPictures } from "./chat-lightbox";
 import { useMessageMenu } from "./chat-link-menu";
@@ -449,6 +450,7 @@ function ChatMain() {
       <ChatStage key={`stage:${key}`} treeDrag={treeDrag} onTreeDrop={dropEntries} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
         <ChatNotice />
         <ChatAwayBar />
+        <SubagentBar messages={messages} />
         <ChatComposer editor={editor} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
           agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={context} />
       </ChatStage>
@@ -1085,6 +1087,7 @@ export function RoomReply({ message, steps, from, historyAt, name, tag, actions,
       {!history && !pending && message.text && <CopyMessage text={message.text} />}
       {actions}</div>
     <RoomActivity key={pending ? "live" : "after"} message={message} steps={steps} from={from} pending={pending} history={history} />
+    {!history && <SubagentLink message={message} />}
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label={message.activity!.asks!.some((ask) => ask.kind === "question") ? "답을 기다리는 물음" : "허락을 기다리는 일"}>
       {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />
         : <AskCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
@@ -1145,6 +1148,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
       {!pending && message.text && <CopyMessage text={message.text} />}
       {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
     <Activity message={message} pending={pending} segment={segment} deviceId={message.deviceId ?? thread?.deviceId} />
+    {!last && <SubagentLink message={message} />}
     {pending && thread && message.activity?.rateLimit && <RateLimitCard rateLimit={message.activity.rateLimit} thread={thread} />}
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label={message.activity!.asks!.some((ask) => ask.kind === "question") ? "답을 기다리는 물음" : "허락을 기다리는 일"}>
       {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />

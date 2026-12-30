@@ -52,7 +52,7 @@ export const ROOM_CALL_KINDS = ["assign", "ask", "report", "schedule"] as const;
 export type ChatRoomCallKind = (typeof ROOM_CALL_KINDS)[number];
 /** waiting: 받을 봇이 답하는 중이라 줄을 섰다 · running: 받은 봇이 답하는 중 · done·failed: 끝남 · cancelled: 안건이 끝나 보내지 않음 */
 export type ChatRoomCallState = "waiting" | "running" | "done" | "failed" | "cancelled";
-export type ChatRoomCall = { id: string | null; kind: ChatRoomCallKind; state: ChatRoomCallState; error?: string | null; title?: string };
+export type ChatRoomCall = { id: string | null; kind: ChatRoomCallKind; state: ChatRoomCallState; turnId?: string; error?: string | null; title?: string };
 
 export const ROOM_LINK_KINDS = ["task", "note", "event"] as const;
 export type ChatRoomLinkKind = (typeof ROOM_LINK_KINDS)[number];

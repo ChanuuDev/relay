@@ -122,7 +122,7 @@ export function claudeLive(options: ClaudeLiveOptions): { stop: () => void; unco
       for (const block of event.message.content) if (isRecord(block) && block.type === "tool_result" && typeof block.tool_use_id === "string") desk.withdrawTool(block.tool_use_id);
     }
     // 더한 말이 답이 나온 뒤에 닿았으면 새 차례가 이어진다. 그 답까지 기다린다.
-    if (type === "result") { desk.end(); closeAt = Date.now() + (noticeResult(event) ? options.noticeMs : talked ? options.lingerMs : 0); }
+    if (type === "result" && !event.parent_tool_use_id) { desk.end(); closeAt = Date.now() + (noticeResult(event) ? options.noticeMs : talked ? options.lingerMs : 0); }
     else if (type === "assistant" || (type === "system" && event.subtype === "init")) closeAt = null;
   });
   reader.on("close", () => desk.end());

@@ -90,6 +90,75 @@ async function makeBot(page: Page, fill?: (dialog: ReturnType<typeof settings>) 
   return { chat, group: chat.locator(".chat-bot", { hasText: BOT }), input: chat.getByLabel("보낼 말") };
 }
 
+test("보내기와 말 더하기, 답 멈추기에 마우스를 올려도 툴팁이 입력창을 덮지 않는다", async ({ page }) => {
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  const hover = async (name: string) => {
+    const button = chat.getByRole("button", { name, exact: true });
+    await button.hover();
+    await page.waitForTimeout(350); // 공통 툴팁의 표시 지연 250ms가 지난 뒤 확인한다.
+    await expect(page.locator(".button-tooltip")).toHaveCount(0);
+    await expect(button).not.toHaveAttribute("title");
+  };
+  await input.fill("작업을 확인해 주세요 #more");
+  await hover("보내기");
+  await input.press("Enter");
+  await expect(input).toHaveAttribute("aria-placeholder", "Add a follow-up...", { timeout: 20_000 });
+  await hover("답 멈추기");
+  await input.fill("추가로 확인할 내용");
+  await hover("말 더하기");
+  await shot(chat.locator(".chat-stage"), "subagent-no-tooltips");
+  await input.press("Enter");
+  await expect(chat.locator(".chat-reply")).toContainText("추가로 확인할 내용");
+});
+
+test("서브에이전트의 진행과 기록은 작업별로 열리고 다음 답변과 섞이지 않는다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  const bar = chat.locator(".subagent-bar");
+  const dialog = page.getByRole("dialog", { name: /서브에이전트/ });
+  await input.fill("의상과 신발을 각각 확인해 주세요 #agents");
+  await input.press("Enter");
+  await expect(bar).toContainText("2명 작업 중", { timeout: 25_000 });
+  await expect(chat.locator(".chat-column")).not.toContainText("의상 메시");
+  expect((await bar.boundingBox())!.y).toBeLessThan((await input.boundingBox())!.y);
+  await shot(chat.locator(".chat-stage"), "subagent-bar");
+  await bar.click();
+  await expect(dialog).toContainText("앞치마와 옆머리");
+  await expect(dialog).toContainText("의상 메시");
+  await expect(dialog).toContainText("character/apron.json");
+  await expect(dialog).not.toContainText("raw output");
+  await shot(dialog, "subagent-log");
+  await dialog.getByRole("button", { name: /Aristotle/ }).click();
+  await expect(dialog).toContainText("발목의 연결 부분");
+  await expect(dialog).not.toContainText("의상 메시");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await input.fill("결과를 알려주세요");
+  await input.press("Enter");
+  await expect(bar).toContainText("1명 실패");
+  await expect(chat.locator(".chat-pending")).toHaveCount(0);
+  await page.reload();
+  await expect(bar).toContainText("1명 실패");
+  await input.fill("다음 작업");
+  await input.press("Enter");
+  await expect(bar).toHaveCount(0);
+  await expect(chat.locator(".subagent-history")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await chat.locator(".subagent-history").click();
+  await expect(dialog).toContainText("머리카락 사이에 간격");
+  await dialog.getByRole("button", { name: /Aristotle/ }).click();
+  await expect(dialog).toContainText("신발 파일을 열지 못했습니다.");
+  expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(dialog, "subagent-narrow");
+  await dialog.getByRole("button", { name: "작업 기록 닫기" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("Relay 봇: 화면에서 봇을 만들어 채팅하고, 걸음과 비용을 본다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
