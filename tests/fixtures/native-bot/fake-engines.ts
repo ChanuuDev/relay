@@ -306,7 +306,9 @@ if (value("--prompt-file")) {
   step({ step_index: 1, state: "ACTIVE", step_type: "tool", ...tool });
   step({ step_index: 1, state: "DONE", step_type: "tool", ...tool });
   if (heardOf(said).endsWith("#steer")) {
-    const hook = JSON.parse(readFileSync(".agents/hooks.json", "utf8"))["relay-steer"].PreInvocation[0].command;
+    const roots = [process.cwd(), ...args.filter((_, i) => args[i - 1] === "--add-dir")];
+    const file = roots.map(root => root + "/.agents/hooks.json").find(file => existsSync(file));
+    const hook = JSON.parse(readFileSync(file!, "utf8"))["relay-steer"].PreInvocation[0].command;
     const command = [...hook.matchAll(/"([^"]+)"|(\S+)/g)].map(m => m[1] ?? m[2]!);
     while (!readFileSync(process.env.RELAY_BOT_CONTROL!, "utf8").includes("\n")) await Bun.sleep(50);
     const invoke = () => JSON.parse(Bun.spawnSync(command, { stdin: Buffer.from(JSON.stringify({ hookEventName: "PreInvocation", conversationId: id })) }).stdout.toString());
@@ -318,6 +320,7 @@ if (value("--prompt-file")) {
     emit({ event: "result", conversation_id: id, result: { conversation_id: id, status: "SUCCESS", response: "", denied_actions: [{ action: "command", display_name: "Bash" }] } });
     process.exit(0);
   }
+  if (said.includes("#where")) said += " [cwd:" + process.cwd() + "]";
   for (const part of ["안티그래비티가 받은 말: ", heardOf(said)]) step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", text_delta: part });
   step({ step_index: 2, state: "DONE", step_type: "agent_response" });
   emit({ event: "result", conversation_id: id, result: { conversation_id: id, status: "SUCCESS", response: `안티그래비티가 받은 말: ${heardOf(said)}`, usage: { input_tokens: 3 } } });

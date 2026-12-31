@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { codexProfile, prepareAgentHome } from "../src/bots/native/agent-homes";
 import { codexContext } from "../src/bots/native/codex-session";
@@ -72,6 +72,28 @@ test("Claude 개인 projects·이력은 연결하지 않고 재개할 대화만 
   prepareAgentHome(data, { ...env, RELAY_BOT_RESUME: old });
   expect(readFileSync(path.join(home, file), "utf8")).toBe("continued");
   expect(readFileSync(path.join(source, file), "utf8")).toBe("old");
+});
+
+test("Claude 인증 갱신으로 일반 파일이 된 링크만 복구하고 계정 원본과 다른 링크를 보존한다", () => {
+  const env = { RELAY_BOT_ENGINE: "claude", RELAY_USER_HOME: user };
+  const source = path.join(user, ".claude", ".credentials.json");
+  put(source, "account");
+  const home = prepareAgentHome(data, env).env.CLAUDE_CONFIG_DIR!;
+  const target = path.join(home, ".credentials.json");
+  unlinkSync(target);
+  put(target, "local");
+  prepareAgentHome(data, env);
+  expect(lstatSync(target).isSymbolicLink()).toBe(true);
+  expect(readFileSync(source, "utf8")).toBe("account");
+  put(source, "renewed");
+  prepareAgentHome(data, env);
+  expect(readFileSync(target, "utf8")).toBe("renewed");
+  unlinkSync(target);
+  const otherFile = path.join(user, "other");
+  put(otherFile, "other");
+  symlinkSync(otherFile, target, "file");
+  expect(() => prepareAgentHome(data, env)).toThrow();
+  expect(readFileSync(target, "utf8")).toBe("other");
 });
 
 test("Antigravity ACP와 일반·대체 실행은 같은 전용 앱 폴더만 쓰고 계정별로 구분한다", () => {

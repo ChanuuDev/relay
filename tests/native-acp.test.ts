@@ -390,6 +390,9 @@ describe("Antigravity 엔진: agy acp로 띄우는 차례", () => {
 
   test("전체 액세스에서만 acp 인자와 세션 정보를 만든다. 그 밖에는 기존 인자 그대로다", () => {
     expect(antigravityAcpArguments({ bot })).toEqual(["acp", "--dangerously-skip-permissions", "--add-dir", "C:/work/a", "--add-dir", "C:/work/b"]);
+    const space = antigravityEngine.command({ ...turn, cwd: "C:/space", transport: "acp" });
+    expect(space.args.slice(-2)).toEqual(["--add-dir", turn.home]);
+    expect(JSON.parse(space.stdin).cwd).toBe("C:/space");
     const acp = antigravityEngine.command({ ...turn, transport: "acp" });
     expect(acp.args[0]).toBe("acp");
     expect(acp.settings).toBeUndefined();

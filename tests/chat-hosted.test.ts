@@ -74,14 +74,14 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     // 없는 폴더는 작업 디렉토리로 받지 않는다.
     expect((await pc.raw("/api/v1/chats/spaces", { name: "없는 곳", workDir: path.join(pc.dir, "nowhere"), bots: [] })).data).toMatchObject({ error: { code: "WORKDIR_UNUSABLE" } });
 
-    // 스페이스는 봇의 권한을 넓히지 않는다: 프로젝트 폴더에 이 폴더가 없는 작업 수준 봇과, 다른 폴더에서 띄울 수 없는 Antigravity는 고를 수 없다.
+    // 스페이스는 봇의 권한을 넓히지 않는다: 프로젝트 폴더에 이 폴더가 없는 작업 수준 봇은 고를 수 없다.
     const targets = await pc.call<ChatTargetsResponse>(`/api/v1/chats/spaces/${space.id}/targets`);
     expect(targets.space).toMatchObject({ id: space.id, workDir: work });
     const helper = targets.bots!.find((item) => item.botId === bot.id)!, developer = targets.bots!.find((item) => item.botId === dev.id)!;
     expect(helper.available).toBe(false);
     expect(helper.reason).toContain("프로젝트 폴더");
     expect(developer.available).toBe(true);
-    expect(developer.choices.filter((item) => item.available).map((item) => item.engine).sort()).toEqual(["claude", "codex", "grok"]);
+    expect(developer.choices.filter((item) => item.available).map((item) => item.engine).sort()).toEqual(["antigravity", "claude", "codex", "grok"]);
 
     const real = realpathSync(work), home = path.join(pc.dir, "bots", dev.id);
     const started = await pc.call<ChatDetailResponse>("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${dev.id}` }, text: "#where 어디인가요", spaceId: space.id });
@@ -104,6 +104,17 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect(last(second).text).toContain(`[cwd:${real}]`);
     expect(last(second).text).toContain("지금 작업 폴더");
     expect(last(second).text).toContain("내장 봇 「개발 봇」");
+    await turn(id, "#where 안티그래비티 #steer", "antigravity", dev.id);
+    const live = await until(() => read(id), detail => last(detail)?.activity?.open === true && detail.thread.pendingTurn?.state === "accepted", "스페이스 추가 입력");
+    const { turnId, runId } = live.thread.pendingTurn!;
+    await pc.call("/api/v1/chats/" + id + "/messages", { text: "같은 실행에서 확인", intent: "steer", turnId, runId, requestId: requestId() });
+    const agy = last(await idle(id));
+    expect(agy).toMatchObject({ turnId, engine: "antigravity", state: "done" });
+    expect(agy.text).toContain("[cwd:" + real + "]");
+    expect(agy.text).toContain("내장 봇 「개발 봇」");
+    expect(agy.text).toContain("같은 실행에서 확인");
+    expect(existsSync(path.join(work, ".agents", "hooks.json"))).toBe(false);
+
     // 작업 디렉토리의 지침 파일은 그대로다. 봇의 지침 파일을 거기에 만들지 않는다.
     expect(readFileSync(path.join(work, "AGENTS.md"), "utf8")).toBe("프로젝트 지침\n");
     expect(existsSync(path.join(work, "CLAUDE.md"))).toBe(false);

@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { localDirectory } from "../../storage/profile";
@@ -31,6 +31,20 @@ function share(source: string, target: string, directory = false) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !lstatSync(target).isSymbolicLink() ||
         path.relative(realpathSync(source), realpathSync(target))) throw error;
   }
+}
+
+/** Claude가 인증을 갱신하며 링크를 일반 파일로 바꾸면 계정 원본에 다시 연결한다.
+ * 새 링크를 먼저 만들어 교체에 실패해도 기존 파일을 잃지 않는다. 다른 대상의 링크나 디렉토리는 건드리지 않는다. */
+function shareClaudeCredentials(source: string, home: string) {
+  const file = path.join(source, ".credentials.json"), target = path.join(home, ".credentials.json");
+  if (!existsSync(file) || !lstatSync(target, { throwIfNoEntry: false })?.isFile()) {
+    share(file, target);
+    return;
+  }
+  const temp = target + "." + randomUUID();
+  symlinkSync(file, temp, "file");
+  try { renameSync(temp, target); }
+  catch (error) { unlinkSync(temp); throw error; }
 }
 
 function shareSettings(source: string, home: string, files: string[], directories: string[]) {
@@ -80,8 +94,9 @@ export function prepareAgentHome(data: string, env: NodeJS.ProcessEnv): AgentHom
     const home = path.resolve(localDirectory(data), "claude", key(source));
     privateDirectory(home);
     privateDirectory(path.join(home, "projects"));
+    shareClaudeCredentials(source, home);
     shareSettings(source, home,
-      [".credentials.json", "CLAUDE.md", "settings.json", "keybindings.json"],
+      ["CLAUDE.md", "settings.json", "keybindings.json"],
       ["skills", "plugins", "agents", "commands", "themes", "hooks", "rules", "output-styles"]);
     const settings = env.CLAUDE_CONFIG_DIR?.trim() ? path.join(source, ".claude.json") : path.join(userHome(env), ".claude.json");
     share(settings, path.join(home, ".claude.json"));

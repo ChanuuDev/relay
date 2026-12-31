@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.43.0 (2026-12-31)
+
+- 작업 디렉토리를 지정한 스페이스에서도 Antigravity 봇을 선택하고, 작업 중인 봇에게 메시지를 더 보낼 수 있습니다.
+- Claude 인증 갱신 후 봇이 시작되지 않던 문제를 고쳤습니다. 기본 스킬을 추가 도구와 구분하고 Codex의 세션 스킬 자동 호출과 Antigravity의 인벤토리 스킬 로딩을 바로잡았습니다.
+
 ## 3.42.0 (2026-12-30)
 
 - 채팅의 파일 트리에서 폴더나 빈 곳을 오른쪽 클릭해 `새 파일`을 만들 수 있습니다. 바로 뜨는 이름 칸에 `AGENTS.md`처럼 확장자까지 적으면 됩니다.

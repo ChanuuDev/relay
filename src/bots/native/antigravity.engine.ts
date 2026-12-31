@@ -42,13 +42,22 @@ export function antigravitySettings(bot: Pick<EngineTurn["bot"], "level" | "allo
   return { ...base, permissions: { allow: [...new Set([...translated([...RELAY_RULES, ...bot.allowedTools]), ...attached])], deny: [] } };
 }
 
-export function antigravityArguments(turn: Pick<EngineTurn, "bot" | "sessionId" | "resume" | "files">, compact = false): string[] {
+type Workspace = Pick<EngineTurn, "bot"> & Partial<Pick<EngineTurn, "home" | "cwd">>;
+
+// 스페이스에서 실행해도 봇 폴더의 지침과 .agents/hooks.json을 함께 읽는다.
+function folders({ bot, home, cwd }: Workspace) {
+  const paths = new Set(bot.projectPaths);
+  if (home && cwd && cwd !== home) paths.add(home);
+  return paths;
+}
+
+export function antigravityArguments(turn: Workspace & Pick<EngineTurn, "sessionId" | "resume" | "files">, compact = false): string[] {
   const { bot } = turn;
   const args = compact ? ["--print", "/compact"] : ["--input-format", "stream-json"];
   args.push("--output-format", "stream-json");
   if (bot.level !== "full") args.push("--settings", turn.files.settings);
   if (turn.resume) args.push("--conversation", turn.sessionId);
-  for (const folder of new Set(bot.projectPaths)) args.push("--add-dir", folder);
+  for (const folder of folders(turn)) args.push("--add-dir", folder);
   if (bot.model) args.push("--model", bot.model);
   // 모델을 고르지 않으면 추론 강도도 정하지 않는다. 기본 모델의 이름에 이미 강도가 들어 있다.
   if (bot.model && bot.effort) args.push("--effort", bot.effort);
@@ -57,9 +66,9 @@ export function antigravityArguments(turn: Pick<EngineTurn, "bot" | "sessionId" 
 }
 
 /** `agy acp`로 띄울 때의 인자. 모델과 추론 강도는 인자가 아니라 세션을 연 뒤에 정한다. 전체 액세스에서만 쓴다. */
-export function antigravityAcpArguments(turn: Pick<EngineTurn, "bot">): string[] {
+export function antigravityAcpArguments(turn: Workspace): string[] {
   const args = ["acp", "--dangerously-skip-permissions"];
-  for (const folder of new Set(turn.bot.projectPaths)) args.push("--add-dir", folder);
+  for (const folder of folders(turn)) args.push("--add-dir", folder);
   return args;
 }
 

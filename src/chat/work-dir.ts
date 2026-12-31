@@ -1,6 +1,6 @@
 import { opendirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { spaceFolderName, type NativeBot, type NativeBotEngine, type WorkDirProblem } from "@relay/core";
+import { spaceFolderName, type NativeBot, type WorkDirProblem } from "@relay/core";
 import { checkTrialPath } from "../staging";
 import type { DeviceFiles } from "./device-files";
 
@@ -48,12 +48,11 @@ export function openWorkDir(files: Pick<DeviceFiles, "resolvePath">, stored: str
 }
 
 /**
- * 이 봇이 이 에이전트로 그 폴더에서 시작해도 되는지. 스페이스는 봇의 권한을 넓히지 않는다:
- * 전체 액세스가 아닌 봇은 봇 설정의 프로젝트 폴더 안에서만 시작한다. Antigravity는 지침과 말 더하기가 집 폴더에 묶여 있어 다른 폴더에서 띄우지 않는다.
+ * 스페이스는 봇의 권한을 넓히지 않는다.
+ * 전체 액세스가 아닌 봇은 봇 설정의 프로젝트 폴더 안에서만 시작한다.
  */
-export function fitWorkDir(bot: Pick<NativeBot, "name" | "level" | "projectPaths">, engine: NativeBotEngine, folder: string): WorkDirCheck {
+export function fitWorkDir(bot: Pick<NativeBot, "name" | "level" | "projectPaths">, folder: string): WorkDirCheck {
   const name = spaceFolderName(folder);
-  if (engine === "antigravity") return bad("engine", "Antigravity는 작업 디렉토리를 정한 스페이스에서 아직 실행할 수 없습니다. 다른 에이전트를 고르거나 스페이스의 작업 디렉토리를 비워 주세요.");
   if (bot.level === "full") return { ok: true, path: folder };
   const allowed = bot.projectPaths.some((item) => { try { return within(folder, realpathSync(item)); } catch { return false; } });
   if (!allowed) return bad("outside", `봇 「${bot.name}」은 작업 디렉토리 「${name}」에서 일할 수 없습니다. 봇 설정의 프로젝트 폴더에 이 폴더를 더하거나 다른 봇을 골라 주세요. ${NOT_ELSEWHERE}`);

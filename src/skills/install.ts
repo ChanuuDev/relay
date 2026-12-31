@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { checkHomeWrite } from "../environment";
@@ -75,7 +76,7 @@ const SOURCES: Record<SkillName, { skill: string; openai: string; hint: string }
   "relay-graph": { skill: graphSource as unknown as string, openai: graphOpenai as unknown as string, hint: GRAPH_ARGUMENT_HINT },
   "relay-embedding": { skill: embeddingSource as unknown as string, openai: embeddingOpenai as unknown as string, hint: EMBEDDING_ARGUMENT_HINT },
   "relay-blueprint": { skill: blueprintSource as unknown as string, openai: blueprintOpenai as unknown as string, hint: BLUEPRINT_ARGUMENT_HINT },
-  "relay-inventory": { skill: inventorySource as unknown as string, openai: inventoryOpenai as unknown as string, hint: "argument-hint: [tool|source] [bot]" },
+  "relay-inventory": { skill: inventorySource as unknown as string, openai: inventoryOpenai as unknown as string, hint: 'argument-hint: "[tool|source] [bot]"' },
   "relay-task": { skill: taskSource as unknown as string, openai: taskOpenai as unknown as string, hint: TASK_ARGUMENT_HINT },
 };
 
@@ -125,6 +126,15 @@ function writeFile(file: string, content: string) {
   renameSync(temp, file);
 }
 
+// 3.42.0에서 배포한 원본만 자동 갱신한다. 줄바꿈을 제외한 사용자 편집은 그대로 둔다.
+const previousCopies: Record<string, string[]> = {
+  "relay-session/agents/openai.yaml": ["808631bcd98d12012c54a3dcdcf7435cf9a3895d0099c4b9e8c81f49887759d4"],
+  "relay-inventory/SKILL.md": [
+    "db59db0a9731a2cb61209dafdcff787ae258bbbb3428ace0cad53d4477ab1a82",
+    "07906d1797329a66fd60afacaeec57c416eacfee2c30a083e03d4349c9cd8110",
+  ],
+};
+
 function installTarget(skill: SkillName, host: SkillHost, root: string, force: boolean): SkillInstallEntry {
   const dir = path.join(root, "skills", skill);
   try {
@@ -143,7 +153,10 @@ function installTarget(skill: SkillName, host: SkillHost, root: string, force: b
       if (entry.kind === "link") return { file, content, state: "link" as const };
       if (entry.kind === "missing") return { file, content, state: "missing" as const };
       if (entry.kind === "directory") throw new Error(`directory in place of file: ${file}`);
-      return { file, content, state: readFileSync(file, "utf8") === content ? "same" as const : "differs" as const };
+      const current = readFileSync(file, "utf8");
+      if (current === content) return { file, content, state: "same" as const };
+      const known = previousCopies[skill + "/" + relative]?.includes(createHash("sha256").update(current.replaceAll("\r\n", "\n")).digest("hex"));
+      return { file, content, state: known ? "previous" as const : "differs" as const };
     });
     // Compare everything before writing anything, so a user-edited copy is kept unless replacement is explicit.
     if (!force && states.some(s => s.state === "differs")) {

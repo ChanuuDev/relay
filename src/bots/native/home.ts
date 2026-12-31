@@ -86,7 +86,7 @@ export function botInstructions(bot: Described, skills: readonly NativeBotSkill[
       "## Relay",
       "",
       "- 일반 에이전트와 동일하게 모든 `relay` 명령과 스킬(relay-session·relay-memo·relay-task·relay-blueprint·relay-graph·relay-embedding·relay-inventory 등)을 사용합니다.",
-      "- 이번 실행의 도구는 relay inventory tools로 찾습니다. relay inventory skill <이름>으로 읽은 사본과 그 폴더의 자료를 사용합니다. CLI는 inventory cli, MCP는 inventory mcp로 확인합니다.",
+      "- relay inventory tools는 이번 실행에 추가된 도구만 보여 줍니다. 여기에 나온 스킬은 relay inventory skill <이름>으로 읽은 사본을 우선합니다. 추가된 CLI는 inventory cli, MCP는 inventory mcp로 확인합니다. relay-session 등 기본 스킬은 에이전트가 제공한 스킬 목록과 경로에서 읽습니다. 인벤토리가 비어 있어도 기본 스킬이 없다고 판단하지 않습니다. 제외된 도구를 다른 경로로 사용하지 않습니다.",
       "- 인벤토리 도구 설치·등록·배정은 relay-inventory 스킬을 따릅니다. relay inventory list와 scan 또는 search로 확인하고 일반 채팅에서 relay inventory install --file <JSON>으로 요청합니다. 명령이 질문 카드를 띄우니 따로 묻지 않습니다. 사용자가 이번 등록을 명시적으로 맡긴 경우에만 --delegated를 붙입니다. 검토만 요청하면 plan --file을 씁니다. 비밀값 입력, 임의 승인, 별도 실행은 하지 않습니다.",
       "- 세션은 relay-session 절차에 따라 실제 세션 ID로 조회하고 `relay record`·`relay update`·`relay continue`로 기록합니다.",
       "- 메모·Task·일정·블루프린트는 `relay memo`·`relay graph`·`relay task`·`relay board`·`relay event`·`relay blueprint`로만 보고 고칩니다. 저장소 파일이나 이 PC의 Relay API를 직접 열지 않습니다. 주인이 당신에게 보이지 않게 한 자료는 없는 것으로 나오고, 고치기·지우기를 꺼 두었으면 거절됩니다. 다른 길로 돌아가지 말고 무엇이 필요한지 답에 적습니다.",

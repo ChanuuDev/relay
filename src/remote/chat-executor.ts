@@ -352,7 +352,7 @@ export class ChatExecutor {
     // 스페이스에 작업 디렉토리를 정했으면 그 폴더에서만 띄운다. 쓸 수 없으면 까닭을 알리고 끝낸다(다른 폴더로 돌리지 않는다).
     let cwd: string | null = null;
     if (plan.space?.workDir) {
-      const found = openWorkDir(options.files, plan.space.workDir), fit = found.ok ? fitWorkDir(base, engine, found.path) : found;
+      const found = openWorkDir(options.files, plan.space.workDir), fit = found.ok ? fitWorkDir(base, found.path) : found;
       if (!fit.ok) return this.fail(entry, fit.message);
       cwd = fit.path;
     }

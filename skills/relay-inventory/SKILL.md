@@ -9,7 +9,7 @@ description: Relay 봇에서 이번 실행의 스킬·MCP·CLI를 찾아 사용�
 
 인벤토리는 실행 PC의 Relay가 독립적으로 보관한다. 원본 에이전트가 달라도 이번 봇에 켜진 사본을 사용한다. 설정 변경은 다음 실행에 반영된다.
 
-- `relay inventory tools --json`으로 현재 봇이 쓸 수 있는 도구를 찾는다. `--query <검색어>`로 좁힐 수 있다.
+- `relay inventory tools --json`으로 이번 실행에 추가된 사본만 찾는다. 목록에 없는 기본 스킬은 에이전트의 스킬 목록에서 확인한다. 제외된 스킬을 다른 경로로 읽지 않는다. `--query <검색어>`로 좁힐 수 있다.
 - `relay inventory skill <이름> --json`의 text가 스킬 지침이다. 상대 경로는 folder에서 찾는다. 같은 이름의 개인 스킬로 대신하지 않는다.
 - `relay inventory cli <이름> --json`의 argv는 실행 파일과 기본 인자다. 필요한 인자를 덧붙여 기존 권한 안에서 실행한다.
 - `relay inventory mcp <서버> --json`으로 도구와 입력 형식을 확인한다. nextCursor가 있으면 `--cursor <값>`으로 이어서 읽는다. `relay inventory mcp <서버> <도구> --input <파일> --json`으로 JSON 객체를 전달한다. 인자가 없으면 파일을 생략한다. CLI와 MCP 명령은 전체 액세스에서만 사용한다.

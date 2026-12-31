@@ -152,15 +152,10 @@ export class RemoteChatService implements ChatApiService {
         if (!check.ok) return bot.available ? { ...bot, available: false, reason: check.message } : bot;
         const known = this.options.store.bot(bot.botId);
         if (!known) return bot;
-        let blocked: string | null = null;
-        const choices = bot.choices.map((choice) => {
-          if (!choice.available) return choice;
-          const fit = fitWorkDir(known, choice.engine, check.path);
-          if (fit.ok) return choice;
-          blocked ??= fit.message;
-          return { ...choice, available: false, reason: fit.message };
-        });
-        return bot.available && blocked && !choices.some((choice) => choice.available) ? { ...bot, choices, available: false, reason: blocked } : { ...bot, choices };
+        const fit = fitWorkDir(known, check.path);
+        if (fit.ok) return bot;
+        const choices = bot.choices.map(choice => choice.available ? { ...choice, available: false, reason: fit.message } : choice);
+        return { ...bot, choices, available: false, reason: bot.reason ?? fit.message };
       }) } : {}),
     };
   }

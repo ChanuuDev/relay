@@ -152,6 +152,25 @@ test("install-skills replaces a linked SKILL.md file inside a real folder", () =
   expect(readFileSync(elsewhere, "utf8")).toBe("elsewhere");
 });
 
+test("기존 Relay 배포본의 자동 호출 설정과 인벤토리 YAML만 갱신하고 편집본은 남긴다", () => {
+  install();
+  const policy = path.join(skillDir(".codex"), "agents/openai.yaml");
+  const inventory = (host: string) => path.join(skillDir(host, "relay-inventory"), "SKILL.md");
+  const previous = (file: string) => readFileSync(file, "utf8")
+    .replace('argument-hint: "[tool|source] [bot]"', "argument-hint: [tool|source] [bot]")
+    .replace(/이번 실행에 추가된 사본만 찾는다\..*?제외된 스킬을 다른 경로로 읽지 않는다\./, "현재 봇이 쓸 수 있는 도구를 찾는다.");
+  writeFileSync(policy, readFileSync(policy, "utf8").replace("allow_implicit_invocation: true", "allow_implicit_invocation: false"));
+  for (const host of [".gemini", ".codex"]) writeFileSync(inventory(host), previous(inventory(host)));
+  const edited = previous(inventory(".claude")) + "\ncustom";
+  writeFileSync(inventory(".claude"), edited);
+  const result = install();
+  expect(result.targets.filter(t => t.status === "updated")).toHaveLength(3);
+  expect(Bun.YAML.parse(readFileSync(policy, "utf8"))).toMatchObject({ policy: { allow_implicit_invocation: true } });
+  const yaml = readFileSync(inventory(".gemini"), "utf8").split("---")[1]!;
+  expect(Bun.YAML.parse(yaml)).toMatchObject({ "argument-hint": "[tool|source] [bot]" });
+  expect(readFileSync(inventory(".claude"), "utf8")).toBe(edited);
+});
+
 test("install-skills keeps an edited copy unless --force is given", () => {
   install();
   const file = path.join(skillDir(".claude"), "SKILL.md");
