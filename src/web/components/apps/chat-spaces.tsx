@@ -49,8 +49,8 @@ function SpaceGroup({ space, threads, open, activeThread, drafting, drag, menu }
           <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
         </CollapsibleTrigger>
         <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${space.name} 스페이스 설정`} data-tooltip="스페이스 설정: 이름·작업 디렉토리" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
-        <button type="button" className="chat-new" aria-label={`${space.name} 스페이스에서 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().openSpace(space.id)}>
-          <SquarePen aria-hidden="true" /><span>새 채팅</span>
+        <button type="button" className="chat-icon-button chat-new" aria-label={`${space.name} 스페이스에서 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().openSpace(space.id)}>
+          <SquarePen aria-hidden="true" />
         </button>
       </div>
       <CollapsibleContent>

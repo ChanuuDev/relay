@@ -4329,10 +4329,7 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-bot-tag { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-10); font-weight: 500; color: var(--glass-text-muted); }
 .chat-bot-chevron { width: 14px; height: 14px; color: var(--glass-text-muted); transform: rotate(-90deg); transition: transform .2s ease-out; }
 .chat-bot[data-state="open"] .chat-bot-chevron { transform: none; }
-.chat-new { display: inline-flex; align-items: center; gap: 4px; height: calc(1em + 13px); margin-right: 4px; padding: 0 9px 0 7px; flex-shrink: 0; border: none; border-radius: 999px;
-  background: transparent; color: var(--glass-text-muted); font-size: var(--fs-11); font-weight: 500; white-space: nowrap;
-  transition: background-color .15s ease-out, color .15s ease-out; }
-.chat-new svg { width: 13px; height: 13px; }
+.chat-new { margin-right: 2px; }
 .chat-new:hover { background: var(--primary); color: var(--primary-foreground); }
 .chat-bot-row:hover .chat-new, .chat-bot-row[data-active] .chat-new { color: var(--foreground); }
 .chat-bot-row:hover .chat-new:hover { color: var(--primary-foreground); }
@@ -5446,8 +5443,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-icon-button svg { width: 17px; height: 17px; }
   .chat-bot + .chat-bot { margin-top: 4px; }
   .chat-bot-toggle { height: 48px; font-size: var(--fs-14); }
-  .chat-new { height: 34px; padding: 0 12px 0 10px; font-size: var(--fs-12); background: var(--glass-control-fill); color: var(--foreground); }
-  .chat-new svg { width: 15px; height: 15px; }
+  .chat-new { background: var(--glass-control-fill); color: var(--foreground); }
   .chat-sidebar { --chat-thread-height: calc(42px * var(--ui-scale)); }
   .chat-thread { font-size: var(--fs-13); }
   .chat-thread-time { font-size: var(--fs-11); }

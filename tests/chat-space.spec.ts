@@ -22,6 +22,28 @@ async function open(page: Page) {
 const threads = async () => (await api<{ items: Array<{ id: string; spaceId?: string; targetName: string; title: string }> }>("/api/v1/chats")).items;
 const spaces = async () => (await api<{ supported?: boolean; items: Array<{ id: string; name: string; workDir: string | null; workDirName: string | null; bots: Array<{ name: string }>; workDirIssue?: { kind: string } }> }>("/api/v1/chats/spaces")).items;
 
+test("왼쪽 목록의 새 채팅 버튼은 아이콘만 보이고, 아이콘 버튼마다 툴팁이 뜬다", async ({ page }) => {
+  await api("/api/v1/bots/native", { name: "개발 봇", engine: "codex", level: "full", projectPaths: [env.dir] });
+  await api("/api/v1/chats/spaces", { name: "문서", workDir: null, workDirName: null, bots: [] });
+  const { chat, errors } = await open(page);
+  const side = chat.locator(".chat-sidebar"), hint = page.getByRole("tooltip");
+  for (const name of ["문서 스페이스에서 새 채팅", "개발 봇과 새 채팅"]) {
+    const button = side.getByRole("button", { name });
+    await expect(button).toHaveText("");
+    await expect(button.locator("svg")).toBeVisible();
+    await button.hover();
+    await expect(hint).toHaveText("새 채팅");
+    await shot(page, name.startsWith("문서") ? "new-chat-icon-space" : "new-chat-icon-bot");
+    await page.mouse.move(0, 0);
+    await expect(hint).toHaveCount(0);
+  }
+  // 글자가 없는 버튼은 이름을 툴팁으로만 알 수 있다.
+  expect(await side.locator("button").evaluateAll((items) => items.filter((item) => !item.textContent?.trim() && !item.dataset.tooltip).map((item) => item.getAttribute("aria-label")))).toEqual([]);
+  await side.getByRole("button", { name: "문서 스페이스에서 새 채팅" }).click();
+  await expect(chat.locator(".chat-title")).toHaveText("새 채팅");
+  expect(errors).toEqual([]);
+});
+
 test("채팅 파일 트리의 클릭·범위·개별 선택과 여러 파일 첨부, 더블클릭 열기", async ({ page }) => {
   const root = path.join(env.dir, "작업 자료"), docs = path.join(root, "문서");
   mkdirSync(docs, { recursive: true });

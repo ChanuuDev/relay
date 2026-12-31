@@ -332,8 +332,8 @@ function BotGroup({ group, open, activeThread, drafting, drag, menu }: { group: 
           <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
         </CollapsibleTrigger>
         {relayBot && canConfigureBots && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
-        {!missing && <button type="button" className="chat-new" aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().draft(bot)}>
-          <SquarePen aria-hidden="true" /><span>새 채팅</span>
+        {!missing && <button type="button" className="chat-icon-button chat-new" aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().draft(bot)}>
+          <SquarePen aria-hidden="true" />
         </button>}
       </div>
       <CollapsibleContent>
@@ -398,7 +398,7 @@ function ChatMain() {
     <div className="chat-empty">
       <span className="chat-empty-icon"><MessagesSquare aria-hidden="true" /></span>
       <strong>봇과 채팅하며 일해 보세요</strong>
-      <span>왼쪽에서 봇의 <b>새 채팅</b>을 누르면 대화가 시작됩니다. 봇 이름을 누르면 지난 채팅이 펼쳐집니다.</span>
+      <span>왼쪽 봇 이름 옆의 <b>새 채팅</b> 아이콘을 누르면 대화가 시작됩니다. 봇 이름을 누르면 지난 채팅이 펼쳐집니다.</span>
     </div>
     <ChatNotice />
   </section>;

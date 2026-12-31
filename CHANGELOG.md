@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.43.1 (2026-12-31)
+
+- 채팅 왼쪽 목록에서 스페이스와 봇의 ‘새 채팅’ 버튼을 글자 없이 아이콘으로만 표시해 이름이 더 길게 보입니다. 마우스를 올리거나 키보드로 이동하면 툴팁으로 이름을 알려 줍니다.
+
 ## 3.43.0 (2026-12-31)
 
 - 작업 디렉토리를 지정한 스페이스에서도 Antigravity 봇을 선택하고, 작업 중인 봇에게 메시지를 더 보낼 수 있습니다.
