@@ -69,6 +69,7 @@
   --border: rgba(0, 0, 0, .10); --input: rgba(0, 0, 0, .14); --ring: var(--primary);
   --link: var(--primary); --radius: .5rem;
   --selected: color-mix(in srgb, var(--primary) 16%, transparent); --selected-inactive: rgba(0, 0, 0, .07);
+  --working-fill: color-mix(in srgb, var(--status-working) 11%, transparent);
   --system-green: #28c840; --system-yellow: #febc2e; --system-red: #ff5f57;
   --status-working: #0a7cff; --status-blocked: #d70015; --status-handoff: #b25e00; --status-done: #1a8a3c; --stale: #b25e00;
   /* 13px이 기준. 글자·행간은 선택한 배율을 따르고, 여백·아이콘은 변화량의 1/3만 따라 좁은 창에도 본문을 남긴다.
@@ -129,6 +130,7 @@
   --status-working: #0a84ff; --status-blocked: #ff453a; --status-handoff: #ffb340; --status-done: #30d158; --stale: #ffb340;
   --border: rgba(255, 255, 255, .17); --input: rgba(255, 255, 255, .21);
   --selected: color-mix(in srgb, var(--primary) 28%, transparent); --selected-inactive: rgba(255, 255, 255, .08);
+  --working-fill: color-mix(in srgb, var(--status-working) 20%, transparent);
   --titlebar: #2a2a2d; --sidebar: #232325;
   --wp-sky-1: #0b1024; --wp-sky-2: #2a1b45; --wp-glow: #ff7a45;
   --provider-anthropic: #e5915f; --provider-anthropic-bg: #3a2a22;
@@ -4351,6 +4353,9 @@ body[data-window-dragging] :is([data-sizable], [data-sizable] *) { transition: n
 /* 펼침 표시는 줄마다 단추 수가 달라도 같은 자리에 오게 줄의 오른쪽 끝에 고정한다. 여는 단추(.chat-bot-toggle)의 자식이라 그 자리를 눌러도 펼쳐진다. */
 .chat-bot-row { --chat-chevron: calc(24px * var(--ui-scale)); position: relative; padding-right: var(--chat-chevron); display: flex; align-items: center; gap: var(--space-2); border-radius: 10px; transition: background-color .15s ease-out; }
 .chat-bot-row:hover, .chat-bot-row[data-active] { background: var(--glass-control-fill); }
+/* 진행 중인 채팅이 있는 줄은 글자색을 그대로 두고 바탕을 옅게 깐다. */
+.chat-bot[data-working] > .chat-bot-row { background: var(--working-fill); }
+.chat-bot[data-working] > .chat-bot-row:is(:hover, [data-active]) { background: color-mix(in srgb, var(--working-fill), var(--status-working) 9%); }
 .chat-bot-row[data-drop="before"] { box-shadow: 0 -2px var(--primary); }
 .chat-bot-row[data-drop="after"] { box-shadow: 0 2px var(--primary); }
 .chat-bot-toggle[draggable="true"] { cursor: grab; }
@@ -4358,8 +4363,7 @@ body[data-window-dragging] :is([data-sizable], [data-sizable] *) { transition: n
 .chat-bot-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: calc(1em + 23px); padding: 0 4px 0 8px; border: none; border-radius: 10px;
   background: transparent; color: var(--foreground); font-size: var(--fs-13); font-weight: 600; text-align: left; }
 .chat-bot-toggle::after { content: ""; position: absolute; inset: 0 0 0 auto; width: var(--chat-chevron); }
-.chat-bot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .2s ease-out; }
-.chat-bot[data-working] .chat-bot-name { color: color-mix(in srgb, var(--status-working) 82%, var(--foreground)); }
+.chat-bot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 이름과 상태 배지. 한 줄에 다 들어가지 않으면 이름을 자르지 않고 배지가 아랫줄로 내려간다. */
 .chat-bot-main { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .chat-bot-main > .chat-bot-name { max-width: 100%; }
@@ -4419,8 +4423,9 @@ body[data-window-dragging] :is([data-sizable], [data-sizable] *) { transition: n
 .chat-work-badge { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: calc(18px * var(--ui-scale)); height: calc(17px * var(--ui-scale)); padding: 0 4px; border: 1px solid color-mix(in srgb, var(--tone) 60%, transparent); border-radius: 5px;
   background: color-mix(in srgb, var(--tone) 14%, transparent); color: color-mix(in srgb, var(--tone) 78%, var(--foreground)); font-size: var(--fs-10); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .chat-work-badge svg { width: 11px; height: 11px; flex-shrink: 0; }
-.chat-work-badge[data-state="working"] { animation: chat-work-pulse 1.8s ease-in-out infinite; }
-@keyframes chat-work-pulse { 50% { background: color-mix(in srgb, var(--tone) 34%, transparent); } }
+/* 진행 중 배지는 통째로 옅어졌다 돌아오며 숨을 쉰다. */
+.chat-work-badge[data-state="working"] { background: color-mix(in srgb, var(--tone) 30%, transparent); color: color-mix(in srgb, var(--tone) 40%, var(--foreground)); animation: chat-work-breathe 2.4s ease-in-out infinite; }
+@keyframes chat-work-breathe { 50% { opacity: .45; } }
 .chat-thread-mark { display: grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; color: var(--tone); }
 .chat-thread-mark svg { width: 13px; height: 13px; }
 @keyframes chat-pulse { 50% { opacity: .35; transform: scale(.8); } }
@@ -5362,6 +5367,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 /* 스페이스의 얼굴(shadcn Avatar). 이미지가 없으면 이름의 첫 글자를 같은 크기의 원에 담는다. */
 .chat-space-avatar [data-slot="avatar-fallback"] { background: color-mix(in srgb, var(--primary) 16%, var(--muted)); color: color-mix(in srgb, var(--primary) 72%, var(--foreground)); font-size: inherit; font-weight: 650; line-height: 1; }
 .chat-space-avatar [data-slot="avatar-fallback"] svg { width: 55%; height: 55%; }
+:is(.chat-bot, .m-bot)[data-working] .chat-space-avatar [data-slot="avatar-fallback"] { background: color-mix(in srgb, var(--primary) 34%, var(--muted)); color: var(--foreground); }
 .chat-space-avatar [data-slot="avatar-image"] { animation: chat-space-face .2s ease-out; }
 @keyframes chat-space-face { from { opacity: 0; } }
 .chat-workdir[data-tone="warn"] { background: color-mix(in srgb, var(--stale) 14%, transparent); color: color-mix(in srgb, var(--stale) 78%, var(--foreground)); }
@@ -5539,7 +5545,6 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-typing i { animation: none; }
   .chat-dot[data-state="working"] { animation-duration: 2.4s; }
   .chat-work-badge[data-state="working"] { animation: none; }
-  .chat-bot-name { transition: none; }
   .chat-space-avatar [data-slot="avatar-image"] { animation: none; }
 }
 

@@ -44,7 +44,7 @@ test("왼쪽 목록의 새 채팅 버튼은 아이콘만 보이고, 아이콘 �
   expect(errors).toEqual([]);
 });
 
-test("스페이스와 봇 줄은 상태별 개수를 배지로 보이고, 진행 중이면 이름에 색을 칠하며, 펼침 표시는 줄마다 같은 자리에 있다", async ({ page }) => {
+test("스페이스와 봇 줄은 상태별 개수를 배지로 보이고, 진행 중이면 배지가 숨 쉬고 줄에 바탕을 깔며, 펼침 표시는 줄마다 같은 자리에 있다", async ({ page }) => {
   const bot = (await api("/api/v1/bots/native", { name: "개발 봇", engine: "claude", level: "work", ask: true, projectPaths: [env.dir] })).bot;
   const space = async (name: string) => (await api("/api/v1/chats/spaces", { name, workDir: null, workDirName: null, bots: [bot.id] })).space.id as string;
   const busy = await space("릴레이 프로젝트");
@@ -67,8 +67,16 @@ test("스페이스와 봇 줄은 상태별 개수를 배지로 보이고, 진행
   await expect(badges).toHaveText(["+2", "1", "1", "1"], { timeout: 20_000 });
   expect(await badges.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).toEqual(["진행 중 2개", "승인·답변 대기 1개", "멈춤 1개", "오류 1개"]);
   await expect(row("cosa").locator(".chat-work-badge")).toHaveCount(0);
-  const tone = (name: string) => row(name).locator(".chat-bot-name").evaluate((item) => getComputedStyle(item).color);
-  expect(await tone("릴레이 프로젝트")).not.toBe(await tone("cosa"));
+  // 이름의 글자색은 그대로 두고 줄의 바탕으로 알린다.
+  const look = (name: string) => row(name).evaluate((item) => [getComputedStyle(item).backgroundColor, getComputedStyle(item.querySelector(".chat-bot-name")!).color]);
+  const [busyFill, busyText] = await look("릴레이 프로젝트"), [restFill, restText] = await look("cosa");
+  expect(busyFill).not.toBe(restFill);
+  expect(busyText).toBe(restText);
+  // 숨 쉬는 것은 진행 중 배지뿐이고, 다른 상태는 가만히 있다.
+  expect(await badges.evaluateAll((items) => items.map((item) => item.getAnimations().filter((one) => one instanceof CSSAnimation).length))).toEqual([1, 0, 0, 0]);
+  const opacity = () => badges.first().evaluate((item) => Number(getComputedStyle(item).opacity));
+  await expect.poll(opacity, { intervals: [100] }).toBeLessThan(.6);
+  await expect.poll(opacity, { intervals: [100] }).toBeGreaterThan(.85);
   // 배지가 많아도 이름을 자르거나 줄의 단추와 겹치지 않는다.
   expect(await row("릴레이 프로젝트").evaluate((item) => {
     const name = item.querySelector<HTMLElement>(".chat-bot-name")!, right = Math.max(...Array.from(item.querySelectorAll(".chat-work-badge"), (badge) => badge.getBoundingClientRect().right));
@@ -90,10 +98,11 @@ test("스페이스와 봇 줄은 상태별 개수를 배지로 보이고, 진행
   await page.mouse.click(centers[0]!, box.y + box.height / 2);
   await expect(toggle).not.toHaveAttribute("aria-expanded", was!);
 
-  // 진행 중인 것이 없어지면 배지와 색이 함께 사라진다.
+  // 진행 중인 것이 없어지면 배지와 바탕이 함께 사라진다.
   for (const id of working) await api(`/api/v1/chats/${id}/stop`, {});
   await expect(badges).toHaveText(["1", "3", "1"], { timeout: 20_000 });
-  await expect.poll(async () => await tone("릴레이 프로젝트") === await tone("cosa")).toBe(true);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await look("릴레이 프로젝트"))[0] === (await look("cosa"))[0]).toBe(true);
   expect(errors).toEqual([]);
   // 허락을 기다리는 에이전트까지 끝내야 시험 폴더를 지울 수 있다.
   await api(`/api/v1/chats/${asking}/stop`, {});
