@@ -4527,6 +4527,8 @@ body[data-window-dragging] :is([data-sizable], [data-sizable] *) { transition: n
   font-size: var(--fs-11); font-weight: 500; color: var(--foreground); }
 .chat-tips svg { width: 13px; height: 13px; stroke-width: 2px; color: var(--primary); }
 
+/* 긴 대화의 맨 위: 앞의 대화를 이어 그리는 동안만 보인다. */
+.chat-earlier { text-align: center; font-size: var(--fs-11); color: var(--muted-foreground); animation: chat-scrim-in .2s ease-out; }
 .chat-msg { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; animation: chat-rise .22s ease-out; }
 .chat-msg[data-role="user"] { align-items: flex-end; }
 .chat-bubble { max-width: min(82%, 600px); padding: calc(9px * var(--ui-scale)) var(--space-14); border-radius: 18px 18px 6px 18px; background: var(--primary); color: var(--primary-foreground);
@@ -5535,7 +5537,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-ask-actions [data-slot="button"] { height: 38px; padding-inline: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-msg, .chat-notice, .chat-away > svg { animation: none; }
+  .chat-msg, .chat-earlier, .chat-notice, .chat-away > svg { animation: none; }
   .chat-typing i { animation: none; }
   .chat-dot[data-state="working"] { animation-duration: 2.4s; }
   .chat-work-badge[data-state="working"] { animation: none; }

@@ -3,6 +3,7 @@ import { Dialog, Tabs } from "radix-ui";
 import { CalendarDays, ExternalLink, FolderInput, ListTodo, MessagesSquare, Monitor, Pencil, Pin, Plus, RefreshCw, Search, Settings2, SquarePen, Trash2, Users, X } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, type ChatSpace } from "@relay/core";
 import { canMove, workDirText } from "../../components/apps/chat-spaces";
+import { revealMessage } from "../../lib/chat-recent";
 import { threadsOf, useSpaces } from "../../lib/chat-spaces";
 import { agoOf, BotMark, openBotSettings, ThreadMark, useBotDialog, useBotTrouble, useListedBots, WorkBadges } from "../../components/apps/chat-bots";
 import { SpaceAvatar } from "../../components/apps/space-avatar";
@@ -232,7 +233,7 @@ export function ChatInfo({ thread, bot, messages, space }: { thread?: ChatThread
     const next = title.trim();
     if (!thread || !next || next === thread.title || await useChat.getState().rename(thread.id, next)) setEditing(false);
   }
-  const show = (id: string) => { closePanel(); document.querySelector(`.m-app[data-app="chat"] [data-message-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" }); };
+  const show = (id: string) => { closePanel(); revealMessage(id); document.querySelector(`.m-app[data-app="chat"] [data-message-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" }); };
 
   return <>
     <Heading title={name} subtitle={[space?.name, bot.name].filter(Boolean).join(" · ") || "채팅"} />

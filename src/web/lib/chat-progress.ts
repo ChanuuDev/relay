@@ -81,7 +81,7 @@ export function progressSegments(messages: readonly ChatMessage[]) {
 }
 
 /** from은 steps의 첫 걸음이 처음부터 몇 번째인지다. */
-type RoomLine = { message: ChatRoomMessage; at: number; steps: ChatStep[]; from: number; history: boolean; key: string };
+export type RoomLine = { message: ChatRoomMessage; at: number; steps: ChatStep[]; from: number; history: boolean; key: string };
 
 /** 방의 seq는 요청 순서다. 실제 답은 완료 시각에 놓고, 사이에 다른 말이 끼면 진행 기록을 나눈다. */
 export function roomTimeline(messages: readonly ChatRoomMessage[]): RoomLine[] {

@@ -44,9 +44,9 @@ const drawn = (chat: Locator) => chat.locator(".chat-scroll").evaluate(async (el
 
 /** 지금 대화의 자리와 입력부의 자리. */
 const stageOf = (chat: Locator) => chat.locator(".chat-stage").evaluate((stage) => {
-  const scroller = stage.querySelector(".chat-scroll")!, dock = stage.querySelector(".chat-dock")!, fade = stage.querySelector<HTMLElement>(".chat-fade")!, first = stage.querySelector(".chat-composer-top")!, input = stage.querySelector(".chat-input")!;
+  const scroller = stage.querySelector(".chat-scroll")!, dock = stage.querySelector(".chat-dock")!, fade = stage.querySelector<HTMLElement>(".chat-fade")!, input = stage.querySelector(".chat-input")!;
   const rect = (element: Element) => { const { top, bottom, left, right, height } = element.getBoundingClientRect(); return { top, bottom, left, right, height }; };
-  return { stage: rect(stage), scroller: rect(scroller), dock: rect(dock), top: rect(first), input: rect(input), distance: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+  return { stage: rect(stage), scroller: rect(scroller), dock: rect(dock), input: rect(input), distance: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
     reach: Number(getComputedStyle(fade.firstElementChild!).opacity), hidden: getComputedStyle(fade).visibility === "hidden", rise: rect(dock).top - rect(fade).top, dockHeight: (dock as HTMLElement).offsetHeight };
 });
 /** 화면 위쪽에 처음 보이는 문단의 글과 자리. */

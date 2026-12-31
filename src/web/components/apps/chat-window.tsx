@@ -27,6 +27,7 @@ import { draftKeyOf, groupThreads, pathsOf, useChat, type ChatBot, type ChatGrou
 import { useSpaces, type ChatSpace } from "../../lib/chat-spaces";
 import { canMove, SpaceDialogs, SpaceSection } from "./chat-spaces";
 import { canConfigureBots, costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
+import { chatPieces, plainNote, useRecent } from "../../lib/chat-recent";
 import { useChatStage } from "../../lib/chat-stage";
 import { enter, exit } from "../../lib/motion";
 import { usePresence } from "../../lib/presence";
@@ -543,10 +544,13 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
   const segments = useMemo(() => progressSegments(messages), [messages]);
   const switches = useMemo(() => (canSwitch(thread) ? chatSwitches(messages) : NO_SWITCHES), [messages, thread]);
   const last = messages.findLast((message) => message.role === "assistant");
+  const asked = messages.findLast((message) => message.role === "user")?.id;
+  const pieces = useMemo(() => chatPieces(messages, segments), [messages, segments]);
+  const recent = useRecent(pieces, thread?.id ?? "", asked), start = Math.max(0, messages.findIndex((message) => message.id === recent.row));
   const view = useChatStage({
+    recent, asked,
     // 바뀐 것을 한 값으로: 말 수, 마지막 말의 상태·길이·진행 과정.
     signature: `${messages.length}:${last?.state}:${last?.text.length}:${last?.activity?.tools}:${last?.activity?.notes.length}:${last?.activity?.steps?.length}:${last?.activity?.stepOffset ?? 0}:${last?.activity?.asks?.length}:${last?.activity?.rateLimit?.since ?? ""}:${last?.activity?.rateLimit?.resetsAt ?? ""}`,
-    asked: messages.findLast((message) => message.role === "user")?.id,
     mark: `${messages.filter((message) => message.role === "assistant" && message.state !== "working").length}:${last?.activity?.asks?.length ?? 0}:${last?.activity?.rateLimit ? 1 : 0}`,
   });
 
@@ -566,6 +570,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
     }}>
     <div className="chat-scroll" ref={view.scroller} onScroll={view.onScroll} onFocus={view.onFocus} tabIndex={-1}>
       <div className="chat-column" role="log" aria-label="대화 내용" aria-live="polite">
+        {recent.more && <EarlierLine />}
         {loading ? <div className="chat-empty chat-empty-inline"><span>불러오는 중…</span></div>
           : draft ? <div className="chat-welcome">
             <BotMark id={relayBotId} agent={bot.agent} size={44} />
@@ -579,19 +584,19 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
               <li><Table2 aria-hidden="true" />표·다이어그램으로 답</li>
             </ul>
           </div>
-          : messages.map((message) => {
-            const segment = segments.get(message.id);
+          : messages.slice(start).map((message, index) => {
+            const segment = segments.get(message.id), since = index ? undefined : recent.since;
             const line = switches.find((item) => item.messageId === message.id);
             return <Fragment key={message.id}>
               {line && <SwitchLine item={line} reply={messages.find((item) => item.id === line.replyId)} />}
-              {segment && message.role === "user" && <div className="chat-activity chat-before-steer">
+              {segment && message.role === "user" && stepsSince(segment.steps, segment.from, since).steps.length > 0 && <div className="chat-activity chat-before-steer">
                 <div className="chat-msg-head"><BotMark id={replyBotId(thread, segment.reply)} engine={segment.reply.engine} agent={bot.agent} size={30} />
                   <span className="chat-msg-name">{segment.reply.botName ?? (thread?.spaceId ? "봇" : bot.name)}</span>
                   {segment.reply.engine && <span className="chat-msg-engine">{NATIVE_BOT_ENGINE_LABELS[segment.reply.engine]}</span>}
                 </div>
-                <ActivitySteps steps={segment.steps} saved={segment.saved} from={segment.from} deviceId={segment.reply.deviceId ?? thread?.deviceId} />
+                <ActivitySteps steps={segment.steps} saved={segment.saved} from={segment.from} since={since} deviceId={segment.reply.deviceId ?? thread?.deviceId} />
               </div>}
-              <MessageView segment={segment} message={message} bot={bot} last={message === last} thread={thread} relayBotId={relayBotId} />
+              <MessageView segment={segment} since={since} message={message} bot={bot} last={message === last} thread={thread} relayBotId={relayBotId} />
             </Fragment>;
           })}
       </div>
@@ -603,6 +608,9 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
     {treeDrag && <div className="chat-drop chat-tree-drop" aria-hidden="true"><span><Upload />{treeDrag.length > 1 ? `선택한 항목 ${treeDrag.length}개 넣기` : treeDrag[0]!.kind === "directory" ? "폴더 경로 넣기" : peerPath(treeDrag[0]!.path) ? "파일 경로 넣기" : "파일 첨부하기"}</span></div>}
   </div>;
 }
+
+/** 앞의 대화가 더 있음을 알린다. 가까이 오면 저절로 이어 그리므로 누를 것은 없다. */
+export const EarlierLine = () => <div className="chat-earlier" aria-hidden="true">이전 대화를 불러오는 중…</div>;
 
 export function ChatJump({ view }: { view: ReturnType<typeof useChatStage> }) {
   const { box, value: fresh, leaving } = usePresence(view.away || view.fresh ? view.fresh : null, enter, exit);
@@ -703,12 +711,20 @@ function PlainStepNote({ text, deviceId }: { text: string; deviceId?: string }) 
 
 /** 긴 대화에서 한 줄짜리 설명마다 편집기를 만들지 않는다. 서식이나 경로가 있으면 답과 같은 Markdown으로 그린다. */
 const StepNote = memo(function StepNote({ text, deviceId }: { text: string; deviceId?: string }) {
-  if (/^\p{L}[\p{L}\p{N} ,.!?·“”‘’()%-]*$/u.test(text) && !text.includes("www.")) return <PlainStepNote text={text} deviceId={deviceId} />;
+  if (plainNote(text)) return <PlainStepNote text={text} deviceId={deviceId} />;
   return <div className="chat-step-note"><ReplyBody text={text} deviceId={deviceId} /></div>;
 });
 
-/** 도구 호출과 중간 글을 일어난 순서대로 보인다. from은 첫 걸음이 처음부터 몇 번째인지다. */
-function ActivitySteps({ steps, saved, from, deviceId }: { steps: readonly ChatStep[]; saved?: string[]; from: number; deviceId: string | undefined }) {
+/** since번 걸음부터만 남긴다. 없으면 그대로다. */
+function stepsSince(steps: readonly ChatStep[], from: number, since: number | undefined) {
+  if (since === undefined) return { steps, from };
+  const skip = steps.findIndex((step, index) => (step.index ?? from + index) >= since);
+  return skip < 0 ? { steps: [], from: since } : { steps: steps.slice(skip), from: from + skip };
+}
+
+/** 도구 호출과 중간 글을 일어난 순서대로 보인다. from은 첫 걸음이 처음부터 몇 번째인지다. since가 있으면 그 앞의 걸음은 아직 그리지 않는다. */
+function ActivitySteps({ steps: all, saved: kept, from: begin, since, deviceId }: { steps: readonly ChatStep[]; saved?: string[]; from: number; since?: number; deviceId: string | undefined }) {
+  const { steps, from } = useMemo(() => stepsSince(all, begin, since), [all, begin, since]), saved = since === undefined ? kept : undefined;
   const drawn = useRef<StepRun[]>([]);
   const runs = useMemo(() => (drawn.current = stepRuns(steps, from, drawn.current)), [steps, from]);
   return <ol className="chat-steps" aria-label="진행 과정">
@@ -753,7 +769,7 @@ function Thinking() {
 }
 
 /** 공개한 글은 답변 본문과 함께 남긴다. 도구 그룹만 개별로 접을 수 있다. */
-function Activity({ message, pending, segment, deviceId }: { message: ChatMessage; pending: boolean; segment?: Segment; deviceId: string | undefined }) {
+function Activity({ message, pending, segment, since, deviceId }: { message: ChatMessage; pending: boolean; segment?: Segment; since?: number; deviceId: string | undefined }) {
   const activity = message.activity;
   const { steps, saved } = useMemo(() => segment ?? chatProgress(activity), [activity, segment]);
   const from = segment?.from ?? activity?.stepOffset ?? 0;
@@ -766,7 +782,7 @@ function Activity({ message, pending, segment, deviceId }: { message: ChatMessag
     : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : <Thinking />;
 
   return <div className={pending ? "chat-activity chat-pending" : "chat-activity"} data-queued={queued || undefined}>
-    {(steps.length > 0 || saved) && <ActivitySteps steps={steps} saved={saved} from={from} deviceId={deviceId} />}
+    {(steps.length > 0 || saved) && <ActivitySteps steps={steps} saved={saved} from={from} since={since} deviceId={deviceId} />}
     {pending ? <>
       <div className="chat-status">
         <span className="chat-activity-label">{label}</span>
@@ -1114,7 +1130,7 @@ function replyBotId(thread: ChatThread | undefined, reply: ChatMessage) {
   return reply.botId ?? (thread.spaceId ? null : nativeBotId(thread.targetId));
 }
 
-function MessageView({ message, bot, last, thread, relayBotId, segment }: { segment?: Segment; message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; thread?: ChatThread; relayBotId: string | null }) {
+function MessageView({ message, bot, last, thread, relayBotId, segment, since }: { segment?: Segment; /** 아직 앞의 걸음을 그리지 않았으면 처음 보일 걸음의 번호. */ since?: number; message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; thread?: ChatThread; relayBotId: string | null }) {
   const threadId = thread?.id, switchable = canSwitch(thread), busy = Boolean(thread?.pendingTurn);
   // 답한 에이전트와 모델은 그때의 값이다. 채팅이나 봇의 지금 설정으로 바꿔 보이지 않는다.
   const engine = switchable ? message.engine ?? null : null;
@@ -1150,7 +1166,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
       {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
       {!pending && message.text && <CopyMessage text={message.text} />}
       {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
-    <Activity message={message} pending={pending} segment={segment} deviceId={message.deviceId ?? thread?.deviceId} />
+    <Activity message={message} pending={pending} segment={segment} since={since} deviceId={message.deviceId ?? thread?.deviceId} />
     {!last && <SubagentLink message={message} />}
     {pending && thread && message.activity?.rateLimit && <RateLimitCard rateLimit={message.activity.rateLimit} thread={thread} />}
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label={message.activity!.asks!.some((ask) => ask.kind === "question") ? "답을 기다리는 물음" : "허락을 기다리는 일"}>

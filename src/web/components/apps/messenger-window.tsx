@@ -14,6 +14,7 @@ import { browserMode } from "../../lib/browser-mode";
 import { ChatError, useChat, type ChatAttachment, type ChatMessage } from "../../lib/chat";
 import { roomTimeline } from "../../lib/chat-progress";
 import { useSpaces } from "../../lib/chat-spaces";
+import { roomPieces, useRecent } from "../../lib/chat-recent";
 import { useChatStage } from "../../lib/chat-stage";
 import { useDesktop } from "../../lib/desktop-store";
 import { withParticle } from "../../lib/format";
@@ -32,7 +33,7 @@ import { ChatEditor, type ChatEditorHandle, type ChatMark } from "./chat-editor"
 import { ChatPictures } from "./chat-lightbox";
 import { SpaceDialogs, workDirText } from "./chat-spaces";
 import { UserBubble } from "./chat-text";
-import { ChatJump, ReplyVia, RoomReply, type ReplyActions } from "./chat-window";
+import { ChatJump, EarlierLine, ReplyVia, RoomReply, type ReplyActions } from "./chat-window";
 import { roomAgents, RoomAgentBar, RoomAgentLink } from "./chat-subagents";
 import { RoomRulesDialog } from "./messenger-rules";
 import { RoomSchedulesDialog } from "./messenger-schedules";
@@ -591,10 +592,13 @@ function RoomStage({ room, detail, topic, agenda, failed }: { topic?: ChatRoomAg
   const replies = messages.filter((message) => message.role === "bot");
   const live = replies.filter((message) => message.state === "working");
   const last = replies[replies.length - 1];
+  const asked = messages.findLast((message) => message.role === "user")?.id;
+  const pieces = useMemo(() => roomPieces(timeline), [timeline]);
+  const recent = useRecent(pieces, `${room.id}:${topic?.id ?? ""}`, asked), start = timeline.findIndex((line) => line.key === recent.row);
   const view = useChatStage({
+    recent, asked,
     // 바뀐 것을 한 값으로: 말 수, 답하는 중인 답들과 마지막 답의 상태·길이·진행 과정.
     signature: `${topic?.id}:${messages.length}:${[...live, ...(last && !live.includes(last) ? [last] : [])].map((item) => `${item.id}.${item.state}.${item.text.length}.${item.activity?.tools ?? 0}.${item.activity?.notes.length ?? 0}.${item.activity?.steps?.length ?? 0}.${item.activity?.asks?.length ?? 0}`).join("|")}`,
-    asked: messages.findLast((message) => message.role === "user")?.id,
     mark: `${replies.filter((message) => message.state !== "working").length}:${live.reduce((sum, item) => sum + (item.activity?.asks?.length ?? 0), 0)}`,
   });
   // 말마다, 바로 앞의 말과 안건이 다르면 어느 안건의 말인지 보인다(안건을 여럿 열어 번갈아 말할 때).
@@ -603,6 +607,7 @@ function RoomStage({ room, detail, topic, agenda, failed }: { topic?: ChatRoomAg
   return <div className="chat-stage msgr-stage" ref={view.stage}>
     <div className="chat-scroll" ref={view.scroller} onScroll={view.onScroll} onFocus={view.onFocus} tabIndex={-1}>
       <div className="chat-column" role="log" aria-label="대화 내용" aria-live="polite">
+        {recent.more && <EarlierLine />}
         {!detail ? <div className="chat-empty chat-empty-inline"><span>불러오는 중…</span></div>
           : topic && !messages.length ? <div className="chat-empty chat-empty-inline">이 주제에 아직 대화가 없습니다.</div>
           : !messages.length ? <div className="chat-welcome msgr-welcome">
@@ -616,14 +621,16 @@ function RoomStage({ room, detail, topic, agenda, failed }: { topic?: ChatRoomAg
               <li><Plus aria-hidden="true" />메모·파일 붙이기</li>
             </ul>
           </div>
-          : timeline.map(({ message, steps, from, history, key, at }) => {
+          : timeline.map(({ message, steps, from, history, key, at }, index) => {
             if (message.role === "notice") {
               before = undefined;
+              if (index < start) return null;
               if (message.notice?.kind === "poll" && message.agendaId) return <PollLine key={message.id} room={room} id={message.id} agendaId={message.agendaId} poll={message.notice} latest={message === latestPoll} />;
               return <NoticeLine key={message.id} message={message} />;
             }
             const agenda = message.agendaId !== before && before !== undefined && message.agendaId ? numbers.get(message.agendaId) : undefined;
             before = message.agendaId;
+            if (index < start) return null;
             if (message.role === "call") {
               const agent = agents.get(message.id);
               return <CallLine key={message.id} message={message} agenda={agenda}>{agent && <RoomAgentLink agent={agent} />}</CallLine>;
