@@ -4,7 +4,6 @@ import { CalendarDays, ExternalLink, FolderInput, ListTodo, MessagesSquare, Moni
 import { NATIVE_BOT_ENGINE_LABELS, type ChatSpace } from "@relay/core";
 import { canMove, workDirText } from "../../components/apps/chat-spaces";
 import { threadsOf, useSpaces } from "../../lib/chat-spaces";
-import { workState } from "../../lib/chat-status";
 import { agoOf, BotMark, openBotSettings, ThreadMark, useBotDialog, useBotTrouble, useListedBots, WorkBadges } from "../../components/apps/chat-bots";
 import { SpaceAvatar } from "../../components/apps/space-avatar";
 import { ATTACHMENT_ICONS, ATTACHMENT_LABELS, attachmentKey, openAttachment } from "../../components/apps/chat-attach";
@@ -62,7 +61,7 @@ function SpaceLabel({ space, threads }: { space: ChatSpace; threads?: readonly C
 /** 스페이스 한 줄: 누르면 그 스페이스에서 새 대화, 톱니는 스페이스 설정. */
 function SpaceRow({ space }: { space: ChatSpace }) {
   const all = useChat((state) => state.threads), threads = useMemo(() => threadsOf(all, space.id), [all, space.id]);
-  return <li className="m-bot" data-space={space.id} data-working={threads.some((thread) => workState(thread) === "working") || undefined}>
+  return <li className="m-bot" data-space={space.id}>
     <button type="button" className="m-row" aria-label={`${space.name} 스페이스에서 새 채팅`} onClick={() => useChat.getState().openSpace(space.id)}>
       <SpaceLabel space={space} threads={threads} /><SquarePen className="m-row-go" aria-hidden="true" />
     </button>

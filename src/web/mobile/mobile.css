@@ -201,10 +201,6 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .m-bot { display: flex; align-items: center; gap: 2px; }
 .m-bot .m-row { flex: 1; min-width: 0; }
 .m-bot small > .chat-work { margin-right: 6px; vertical-align: middle; }
-/* 진행 중인 채팅이 있는 줄은 바탕을 옅게 깐다. 글과 단추의 자리는 다른 줄과 같다. */
-.m-rows > .m-bot[data-working] { margin-inline: -10px; padding-inline: 10px; border-radius: 18px; background: var(--working-fill); }
-.m-rows > .m-bot[data-working], .m-rows > .m-bot[data-working] + li { border-top-color: transparent; }
-.m-rows > .m-bot[data-working] + .m-bot[data-working] { margin-top: 4px; }
 .m-bot[data-status="paused"] .m-row > span, .m-bot[data-status="offline"] .m-row > span { opacity: .62; }
 .m-icon { display: grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted-foreground); }
 .m-icon:active { background: var(--glass-control-hover); }

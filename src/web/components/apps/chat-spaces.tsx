@@ -11,7 +11,6 @@ import { threadsOf, useSpaces } from "../../lib/chat-spaces";
 import { canSwitch } from "../../lib/chat-route";
 import { canConfigureBots, useNativeBots, type ProfileDraft } from "../../lib/native-bots";
 import { useSoleHost } from "../../lib/sole-host";
-import { workState } from "../../lib/chat-status";
 import { agoOf, ThreadMark, useBotDialog, WorkBadges } from "./chat-bots";
 import { useChatOrder, type ChatDrag } from "./chat-sections";
 import type { SidebarMenu } from "./chat-sidebar-menu";
@@ -38,10 +37,9 @@ export function SpaceSection({ activeThread, activeSpace, menu }: { activeThread
 }
 
 function SpaceGroup({ space, threads, open, activeThread, drafting, drag, menu }: { space: ChatSpace; threads: ChatThread[]; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag; menu: SidebarMenu }) {
-  const working = threads.some((thread) => workState(thread) === "working");
   const folder = workDirText(space);
   return <Collapsible asChild open={open} onOpenChange={() => useSpaces.getState().toggle(space.id)}>
-    <li className="chat-bot chat-space" data-space={space.id} data-working={working || undefined}>
+    <li className="chat-bot chat-space" data-space={space.id}>
       <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row} {...menu({ space, open })}>
         <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
           data-tooltip={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>

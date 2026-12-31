@@ -33,7 +33,6 @@ import { usePresence } from "../../lib/presence";
 import { canSwitch, useRoute } from "../../lib/chat-route";
 import { EngineMark, SCOPE_LABELS } from "./chat-agent-select";
 import { withParticle } from "../../lib/format";
-import { workState } from "../../lib/chat-status";
 import { agoOf, BotMark, openBotSettings, ThreadMark, useBotDialog, useListedBots, WorkBadges } from "./chat-bots";
 import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-composer";
@@ -320,10 +319,9 @@ function ChatSidebar() {
 
 function BotGroup({ group, open, activeThread, drafting, drag, menu }: { group: ChatGroup; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag; menu: SidebarMenu }) {
   const { bot, threads, missing } = group;
-  const working = threads.some((thread) => workState(thread) === "working");
   const relayBot = bot.adapterId === NATIVE_ADAPTER && !missing;
   return <Collapsible asChild open={open} onOpenChange={() => useChat.getState().toggle(bot.id)}>
-    <li className="chat-bot" data-missing={missing ? "" : undefined} data-status={bot.status} data-working={working || undefined}>
+    <li className="chat-bot" data-missing={missing ? "" : undefined} data-status={bot.status}>
       <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row} {...menu({ group, open })}>
         <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
           data-tooltip={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
