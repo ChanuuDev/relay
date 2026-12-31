@@ -262,6 +262,8 @@ function ChatSidebar() {
   const { listed } = useListedBots();
   // 스페이스가 있는 저장소에서는 스페이스에 넣지 않은 채팅만 봇별로 보인다(미분류).
   const spaced = useSpaces((state) => state.supported === true);
+  const spaces = useSpaces((state) => state.items);
+  const spaceNames = useMemo(() => new Map(spaces.map((space) => [space.id, space.name])), [spaces]);
   const loose = useMemo(() => (spaced ? threads.filter((thread) => !thread.spaceId) : threads), [threads, spaced]);
   const groups = useMemo(() => groupThreads(listed, loose, botsLoaded), [listed, loose, botsLoaded]);
   const ordered = useChatOrder("bots", groups, ({ bot }) => `${bot.adapterId}:${bot.id}`);
@@ -299,7 +301,7 @@ function ChatSidebar() {
       <ul className="chat-recent" aria-label="최근 대화">
         {recent.map((thread) => <li key={thread.id}>
           <button type="button" className="chat-thread" {...menu.events({ thread })} aria-current={view.kind === "thread" && thread.id === view.id ? "true" : undefined}
-            data-tooltip={thread.targetName + "\n" + (thread.preview || thread.title)} onClick={() => useChat.getState().select(thread.id)}>
+            data-tooltip={`${[thread.spaceId && spaceNames.get(thread.spaceId), thread.targetName].filter(Boolean).join(" · ")}\n${thread.preview || thread.title}`} onClick={() => useChat.getState().select(thread.id)}>
             <span className="chat-thread-title">{thread.title || thread.targetName}</span>
             <ThreadMark thread={thread} />
             {thread.state === "idle" && <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>}

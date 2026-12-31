@@ -86,6 +86,10 @@ test("스페이스와 봇 줄은 상태별 개수를 배지로 보이고, 진행
   await expect(hint).toContainText("진행 중 2개");
   await expect(hint).toContainText("로그 정리");
   await shot(page, "space-status");
+  // 최근 대화는 스페이스별로 묶이지 않으므로 툴팁의 첫 줄에서 어느 스페이스의 어느 봇인지 알려 준다.
+  await side.locator(".chat-recent .chat-thread", { hasText: "로그 정리" }).hover();
+  await expect(hint).toContainText("릴레이 프로젝트 · 개발 봇");
+  await shot(page, "recent-space");
   await page.mouse.move(0, 0);
 
   // 폴더 확인 같은 꼬리표나 단추 수가 달라도 펼침 표시는 같은 세로줄에 있고, 그 자리를 눌러도 펼쳐진다.

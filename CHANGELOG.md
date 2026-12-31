@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.45.2 (2026-12-31)
+
+- 채팅의 ‘최근 대화’에 마우스를 올리면 봇 이름 앞에 어느 스페이스의 대화인지 함께 보입니다.
+
 ## 3.45.1 (2026-12-31)
 
 - 채팅 목록에서 진행 중인 스페이스와 봇은 이름에 색을 칠하는 대신 줄 전체에 옅은 바탕을 깝니다. 휴대폰의 스페이스 목록도 같습니다.
