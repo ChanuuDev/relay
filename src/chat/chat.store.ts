@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import {
-  chatPreviewOf, chatTitleOf,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatPreviewOf, chatTitleOf,
   type ChatActivity, type ChatAttachment, type ChatMessage, type ChatMessageState, type ChatRole, type ChatThread, type ChatThreadState, type NativeBotEffort,
 } from "@relay/core";
 import { RelayError, storageError } from "../errors";
@@ -65,9 +65,9 @@ export class ChatStore {
 
   threads(): ChatThread[] {
     return this.guard(() => {
-      const asking = this.asking();
+      const asking = this.asking(), stopped = this.stopped();
       return (this.db.query("SELECT * FROM chat_threads ORDER BY last_message_at DESC, id DESC").all() as ThreadRow[]).map(toThread)
-        .map((thread) => (thread.state === "working" && asking.has(thread.id) ? { ...thread, asking: true } : thread));
+        .map((thread) => (thread.state === "working" && asking.has(thread.id) ? { ...thread, asking: true } : thread.state === "idle" && stopped.has(thread.id) ? { ...thread, stopped: true } : thread));
     });
   }
 
@@ -76,7 +76,7 @@ export class ChatStore {
       const row = this.db.query("SELECT * FROM chat_threads WHERE id = ?").get(id) as ThreadRow | null;
       if (!row) return null;
       const thread = toThread(row);
-      return thread.state === "working" && this.pending(id)?.activity?.asks?.length ? { ...thread, asking: true } : thread;
+      return thread.state === "working" && this.pending(id)?.activity?.asks?.length ? { ...thread, asking: true } : thread.state === "idle" && this.stopped(id).has(id) ? { ...thread, stopped: true } : thread;
     });
   }
 
@@ -149,6 +149,13 @@ export class ChatStore {
       move(added.id, pending.seq);
       return { ...added, seq: pending.seq };
     }).immediate());
+  }
+
+  /** 마지막 답을 사람이 멈춘 채팅. threadId를 주면 그 채팅만 본다. */
+  private stopped(threadId: string | null = null): Set<string> {
+    const rows = this.db.query(`SELECT thread_id FROM chat_messages AS last WHERE role = 'assistant' AND state = 'failed' AND error IN (?1, ?2) AND (?3 IS NULL OR thread_id = ?3)
+      AND NOT EXISTS (SELECT 1 FROM chat_messages AS later WHERE later.thread_id = last.thread_id AND later.seq > last.seq)`).all(CHAT_HALTED_TEXT, CHAT_GAVE_UP_TEXT, threadId) as Array<{ thread_id: string }>;
+    return new Set(rows.map((row) => row.thread_id));
   }
 
   /** 화면의 허락을 기다리는 채팅. */

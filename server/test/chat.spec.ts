@@ -465,6 +465,13 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await pc.claim(3_000)).controls).toMatchObject([{ kind: "stop", runId: plan.runId }]);
     await pc.event(plan, 2, pc.settled(plan, "반쯤", { state: "stopped" }));
     expect((await stopping).body.thread).toMatchObject({ state: "idle", pendingTurn: null });
+    // 마지막 답을 멈춘 채팅이라고 목록과 채팅이 함께 알리고, 이어 말하면 사라진다.
+    const stopped = async () => [(await detail(id)).thread.stopped, (await t.get("/api/v1/chats")).body.items.find((item: { id: string }) => item.id === id).stopped];
+    expect(await stopped()).toEqual([true, true]);
+    await send(id, "셋");
+    expect(await stopped()).toEqual([undefined, undefined]);
+    await pc.run("답");
+    expect(await stopped()).toEqual([undefined, undefined]);
   });
 
   it("T08 끝을 모르는 실행은 붙잡아 두고 저절로 다시 돌리지 않는다. 결과가 돌아오면 정산하고, 사람이 확인하면 푼다", async () => {

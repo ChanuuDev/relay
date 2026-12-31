@@ -457,9 +457,6 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 :root[data-mobile-shell] :is(.planner-dialog-head, .planner-picker-head) .properties-title { flex: 1; color: var(--foreground); font-size: calc(19px * var(--font-scale)); letter-spacing: -.02em; }
 :root[data-mobile-shell] :is(.planner-dialog-head, .planner-picker-head) [data-slot="button"] { width: 44px; height: 44px; border-radius: 50%; }
 :root[data-mobile-shell] :is(.planner-dialog-head, .planner-picker-head) [data-slot="button"] svg { width: 20px; height: 20px; }
-/* Bots의 「채팅」은 글자가 있는 단추라 둥근 아이콘 단추가 아니다. */
-:root[data-mobile-shell] .planner-dialog-head [data-slot="button"].botset-chat { width: auto; height: 36px; padding: 0 14px; border-radius: 999px; }
-:root[data-mobile-shell] .planner-dialog-head [data-slot="button"].botset-chat svg { width: 15px; height: 15px; }
 :root[data-mobile-shell] .botset-pane .botset-head { padding: 14px 16px 10px 20px; }
 :root[data-mobile-shell] .cal-dialog-swatch { display: none; }
 :root[data-mobile-shell] .cal-title-input { width: calc(100% - 44px); height: 52px; margin: 0 22px; font-size: calc(24px * var(--font-scale)); font-weight: 700; letter-spacing: -.035em; }
@@ -811,6 +808,7 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .bp-inbox-sender-pill { height: 28px; padding-inline: 11px; }
 .mobile .bp-inbox-head-actions { gap: 8px; }
 .mobile .bp-inbox-head-actions [data-slot="button"] { min-height: 44px; padding-inline: 14px; border-radius: 22px; font-size: var(--fs-12); }
+.mobile .bp-inbox-head-actions [data-slot="button"][data-size^="icon"] { width: 44px; padding: 0; }
 .mobile .bp-inbox-head-actions [data-slot="button"][data-variant="outline"] { border-color: var(--m-edge); background: var(--m-glass); }
 .mobile .bp-inbox-head-actions [data-slot="button"] svg { width: 16px; height: 16px; }
 .mobile :is(.bp-inbox-notice, .bp-inbox-snippet-banner) { margin: 10px var(--m-gap) 0; padding: 10px 14px; border-radius: 16px; font-size: var(--fs-12); }

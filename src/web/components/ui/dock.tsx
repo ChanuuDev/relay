@@ -200,7 +200,7 @@ function DockItem({ children, className, onFocus, onBlur, ...props }: DockItemPr
     if (disabled || (!Number.isFinite(mouseX.get()) && !isFocused.get())) width.jump(baseSize);
   }, [disabled, baseSize, width, mouseX, isFocused]);
 
-  return <motion.button {...props} ref={ref} type="button" className={cn("dock-item", className)}
+  return <motion.button {...props} ref={ref} type="button" data-own-tooltip="" className={cn("dock-item", className)}
     style={{ width }}
     onFocus={(event) => { isFocused.set(event.currentTarget.matches(":focus-visible") ? 1 : 0); onFocus?.(event); }}
     onBlur={(event) => { isFocused.set(0); onBlur?.(event); }}>

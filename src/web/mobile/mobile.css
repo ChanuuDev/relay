@@ -200,6 +200,8 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .m-threads .m-row small, .m-bot .m-row small { overflow: hidden; text-overflow: ellipsis; }
 .m-bot { display: flex; align-items: center; gap: 2px; }
 .m-bot .m-row { flex: 1; min-width: 0; }
+.m-bot small > .chat-work { margin-right: 6px; vertical-align: middle; }
+.m-bot[data-working] .m-row > span:not([aria-hidden]) { color: color-mix(in srgb, var(--status-working) 82%, var(--foreground)); }
 .m-bot[data-status="paused"] .m-row > span, .m-bot[data-status="offline"] .m-row > span { opacity: .62; }
 .m-icon { display: grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted-foreground); }
 .m-icon:active { background: var(--glass-control-hover); }

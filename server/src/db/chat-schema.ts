@@ -28,7 +28,7 @@ export const chatThreads = pgTable("chat_threads", {
 export const chatSpaces = pgTable("chat_spaces", {
   userId: text("user_id").notNull(), id: text("id").notNull(), name: text("name").notNull(), executionDeviceId: text("execution_device_id").notNull(),
   workDir: text("work_dir"), workDirName: text("work_dir_name"), version: count("version").notNull().default(1),
-  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), image: text("image"),
 }, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
 
 export const chatSpaceBots = pgTable("chat_space_bots", {

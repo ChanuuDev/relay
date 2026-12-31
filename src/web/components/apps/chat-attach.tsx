@@ -184,7 +184,7 @@ export function AttachmentChips({ items, deviceId, onRemove, pending = 0, limit 
               useImageMenu.getState().open({ picture: { src: picture, name: item.name, draft: draft(anchor), path: item.path, deviceId }, x: left, y: top });
             } else setMenu({ item, anchor, left, top });
           }}>{body}</button>
-        {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
+        {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} data-tooltip="빼기" onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
       </li>;
     })}
     {pending > 0 && <li className="chat-chip" data-kind="pending" role="status"><span className="chat-chip-spin" aria-hidden="true" /><span className="chat-chip-name">올리는 중{pending > 1 ? ` ${pending}개` : ""}</span></li>}
@@ -558,7 +558,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
   return <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) { resize.reset(); setView("menu"); } }}>
     <Popover.Anchor virtualRef={resize.anchor} />
     <Popover.Trigger asChild>
-      <button ref={resize.trigger} type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" data-tooltip="메모·블루프린트·세션·채팅·파일·스케치 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
+      <button ref={resize.trigger} type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" data-tooltip="첨부" disabled={disabled}><Plus aria-hidden="true" /></button>
     </Popover.Trigger>
     <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
       onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) onUpload(files); }} />

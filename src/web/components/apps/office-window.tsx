@@ -590,7 +590,7 @@ export function OfficeWindow() {
           const checked = entry.id === building;
           // 좁은 창에서는 아이콘만 남으므로 이름을 따로 둔다.
           return <button key={entry.id} type="button" role="radio" aria-label={entry.name} aria-checked={checked} tabIndex={checked ? 0 : -1} data-building={entry.id}
-            data-tooltip={entry.hint} onClick={() => chooseBuilding(entry.id)} onKeyDown={buildingKey}>
+            data-tooltip={`${entry.name}: ${entry.hint}`} onClick={() => chooseBuilding(entry.id)} onKeyDown={buildingKey}>
             <Icon aria-hidden="true" /><span>{entry.name}</span>
           </button>;
         })}

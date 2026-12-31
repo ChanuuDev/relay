@@ -239,7 +239,7 @@ function WallpaperSettings() {
       <button type="button" role="radio" aria-checked={sameChoice(wallpaper, choice)} className="wallpaper-choice" onClick={() => setWallpaper(choice)}>
         <span className="wallpaper-thumb">{thumb}</span><span className="wallpaper-label">{label}</span>
       </button>
-      {onRemove && <button type="button" className="wallpaper-remove" aria-label={`${label} 지우기`} onClick={onRemove}><X aria-hidden="true" /></button>}
+      {onRemove && <button type="button" className="wallpaper-remove" aria-label={`${label} 지우기`} data-tooltip="지우기" onClick={onRemove}><X aria-hidden="true" /></button>}
     </div>;
 
   async function pick(event: ChangeEvent<HTMLInputElement>) {

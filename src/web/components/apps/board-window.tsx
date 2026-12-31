@@ -281,7 +281,7 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
               <h3>{TASK_STATUS_LABELS[column]}</h3>
               <span className="planner-count">{items.length}</span>
               <span className="board-column-actions">
-                {column === "done" && doneCount > 0 && <Button type="button" variant="ghost" size="icon-xs" aria-label="완료 비우기" title="완료 비우기 — 보드에서 내리고 Tasks에는 남깁니다"
+                {column === "done" && doneCount > 0 && <Button type="button" variant="ghost" size="icon-xs" aria-label="완료 비우기" title="완료 비우기"
                   onClick={() => clearDone(items)}><Archive aria-hidden="true" /></Button>}
                 <Button type="button" variant="ghost" size="icon-xs" aria-label={`${TASK_STATUS_LABELS[column]} 칸에 Task 추가`} title="이 칸에 Task 추가"
                   onClick={() => setAdding(adding === column ? null : column)}><Plus aria-hidden="true" /></Button>

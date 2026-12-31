@@ -262,7 +262,7 @@ type Plans = { count: number; warn: boolean; open: () => void };
 /** 대화방 예약을 여는 단추. 예약이 있으면 수를, 확인이 필요한 예약이 있으면 경고 빛을 보인다. */
 function PlansButton({ plans }: { plans: Plans }) {
   const label = plans.warn ? "대화방 예약: 확인이 필요한 예약이 있습니다" : plans.count ? `대화방 예약 ${plans.count}개` : "대화방 예약";
-  return <button type="button" className="chat-icon-button msgr-plans" data-count={plans.count || undefined} data-warn={plans.warn || undefined} aria-label={label} data-tooltip={plans.count ? label : "대화방 예약: 정한 때에 매니저나 방의 봇에게 말을 보냅니다"} onClick={plans.open}>
+  return <button type="button" className="chat-icon-button msgr-plans" data-count={plans.count || undefined} data-warn={plans.warn || undefined} aria-label={label} data-tooltip={label} onClick={plans.open}>
     <CalendarClock aria-hidden="true" />{plans.count > 0 && <i aria-hidden="true">{plans.count}</i>}
   </button>;
 }
@@ -271,7 +271,7 @@ type Rules = { count: number; held: number; open: () => void };
 /** 공통 지침·결정사항을 여는 단추. 스페이스를 바꿔 봇에게 건네지 않는 글이 있으면 경고 빛을 보인다. */
 function RulesButton({ rules }: { rules: Rules }) {
   const label = rules.held ? `공통 지침·결정사항: 앞 스페이스에서 적은 글 ${rules.held}개는 봇에게 건네지 않습니다` : rules.count ? `공통 지침·결정사항 ${rules.count}개` : "공통 지침·결정사항";
-  return <button type="button" className="chat-icon-button msgr-plans" data-count={rules.count || undefined} data-warn={rules.held > 0 || undefined} aria-label={label} data-tooltip={rules.count || rules.held ? label : "공통 지침·결정사항: 방의 모든 봇이 함께 보는 글입니다"} onClick={rules.open}>
+  return <button type="button" className="chat-icon-button msgr-plans" data-count={rules.count || undefined} data-warn={rules.held > 0 || undefined} aria-label={label} data-tooltip={label} onClick={rules.open}>
     <ScrollText aria-hidden="true" />{rules.count + rules.held > 0 && <i aria-hidden="true">{rules.count + rules.held}</i>}
   </button>;
 }
@@ -288,7 +288,7 @@ function RoomHead({ room, plans, rules, onBack }: { room: ChatRoom; plans: Plans
     <div className="chat-head-actions">
       {rules && <RulesButton rules={rules} />}
       <PlansButton plans={plans} />
-      <button type="button" className="chat-icon-button" aria-label="대화방 설정" data-tooltip="대화방 설정: 이름·스페이스·매니저·참여 봇" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>
+      <button type="button" className="chat-icon-button" aria-label="대화방 설정" data-tooltip="대화방 설정" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>
     </div>
   </header>;
 }

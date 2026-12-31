@@ -57,7 +57,7 @@ export function AddBar({ id, label, onAdd }: { id: string; label: string; onAdd(
   }}>
     <SquareCheckBig aria-hidden="true" />
     <input id={id} ref={input} value={value} maxLength={200} placeholder={label} aria-label={label} autoComplete="off" enterKeyHint="done" onChange={(event) => setValue(event.target.value)} />
-    <button type="submit" className="m-add" aria-label={`${label} 추가`}><Plus aria-hidden="true" /></button>
+    <button type="submit" className="m-add" aria-label={`${label} 추가`} data-tooltip="추가"><Plus aria-hidden="true" /></button>
   </form></div>;
 }
 
@@ -100,7 +100,7 @@ export function MobileTasks({ all, visible, filters, projects, bundles, ready, o
     openPanel("right");
   }
   const row = (task: Task) => <li key={task.id} className="m-task" data-id={task.id} data-status={task.status} aria-current={task.id === selected ? "true" : undefined}>
-    <button type="button" className="m-check" role="checkbox" aria-checked={task.status === "done"} aria-label={`‘${taskLabel(task)}’ ${task.status === "done" ? "완료 취소" : "완료로 표시"}`}
+    <button type="button" className="m-check" role="checkbox" aria-checked={task.status === "done"} aria-label={`‘${taskLabel(task)}’ ${task.status === "done" ? "완료 취소" : "완료로 표시"}`} data-tooltip={task.status === "done" ? "완료 취소" : "완료로 표시"}
       onClick={() => usePlanner.getState().setTaskStatus(task.id, task.status === "done" ? "todo" : "done")}><i aria-hidden="true">{task.status === "done" && <Check />}</i></button>
     <button type="button" className="m-task-open" onClick={() => open(task)}><span><b>{taskLabel(task)}</b><TaskNote task={task} project={!project} /></span>{task.provider && <ProviderMark provider={task.provider} size={20} />}<ChevronRight className="m-row-go" aria-hidden="true" /></button>
   </li>;

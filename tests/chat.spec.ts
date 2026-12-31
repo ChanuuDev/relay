@@ -169,7 +169,8 @@ test("채팅: 실패한 답은 다시 보낼 수 있고, 이름을 바꾸거나 
     // 봇이 오류로 답하면 실패를 알리고 다시 보내기를 준다.
     const failure = chat.locator(".chat-error");
     await expect(failure).toContainText("Webhook 응답 HTTP 502");
-    await expect(group.locator('.chat-dot[data-state="failed"]')).toBeVisible();
+    await expect(group.locator('.chat-thread-mark[data-state="failed"]')).toBeVisible();
+    await expect(group.locator(".chat-bot-row").getByRole("img", { name: "오류 1개" })).toBeVisible();
     broken = false;
     await failure.getByRole("button", { name: "다시 보내기" }).click();
     await expect(chat.locator(".chat-msg").nth(1)).toContainText("받았습니다: 들리나요");

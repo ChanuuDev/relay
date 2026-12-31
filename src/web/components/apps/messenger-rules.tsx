@@ -62,9 +62,9 @@ function RoomRules({ room, rules }: { room: ChatRoom; rules: readonly ChatRoomRu
       <p className="msgr-rule-meta"><span>#{rule.number}</span><span>{whoOf(rule.by)}</span>{rule.agenda !== null && <span>주제 #{rule.agenda}</span>}<span>{agoOf(rule.updatedAt)}{rule.history.length > 0 ? " 고침" : ""}</span></p>
       <div className="botset-schedule-tools">
         {rule.held && <button type="button" data-primary="" disabled={busy} onClick={() => void act(() => api.updateRule(room.id, rule.id, { carry: true, expectedVersion: rule.version }))}><ArrowRightLeft aria-hidden="true" />이 스페이스에서도 쓰기</button>}
-        <button type="button" disabled={busy} onClick={() => { setEditing({ id: rule.id, kind: rule.kind, version: rule.version }); setProblem(null); }}><Pencil aria-hidden="true" />고치기</button>
+        <button type="button" data-icon="" aria-label="고치기" data-tooltip="고치기" disabled={busy} onClick={() => { setEditing({ id: rule.id, kind: rule.kind, version: rule.version }); setProblem(null); }}><Pencil aria-hidden="true" /></button>
         {rule.history.length > 0 && <button type="button" aria-expanded={reading === rule.id} onClick={() => setReading((now) => (now === rule.id ? null : rule.id))}><History aria-hidden="true" />지난 글 {rule.history.length}</button>}
-        <button type="button" data-danger="" disabled={busy} onClick={() => setRemoving(rule)}><Trash2 aria-hidden="true" />빼기</button>
+        <button type="button" data-icon="" data-danger="" aria-label="빼기" data-tooltip="빼기" disabled={busy} onClick={() => setRemoving(rule)}><Trash2 aria-hidden="true" /></button>
       </div>
       {reading === rule.id && <ul className="msgr-rule-history" aria-label={`#${rule.number}의 지난 글`}>
         {rule.history.map((item) => <li key={item.version}><p>{item.text}</p>

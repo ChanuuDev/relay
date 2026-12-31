@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ChatDetailResponse, ChatSpace, ChatSpaceDeleted, ChatSpaceInput, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatTargetsResponse, ChatThread } from "@relay/core";
+import type { ChatDetailResponse, ChatSpace, ChatSpaceDeleted, ChatSpaceImage, ChatSpaceInput, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatTargetsResponse, ChatThread } from "@relay/core";
 import { ChatError, chatRequest, useChat, type ChatTargets } from "./chat";
 
 /* 스페이스: 채팅을 묶는 자리와 그 안에 배치한 봇. 채팅과 같은 길(`/api/v1/chats/spaces`)로 봇이 있는 PC의 Relay가 맡는다.
@@ -133,6 +133,15 @@ useChat.subscribe((state, before) => {
   useSpaces.getState().forget();
   void useSpaces.getState().refresh();
 });
+
+/** 지정한 이미지를 읽는다. */
+export const loadSpaceImage = async (id: string) => (await chatRequest<ChatSpaceImage>(`${API}/${encodeURIComponent(id)}/image`, { pc: pcId() })).data;
+
+/** 이미지가 없는 스페이스에 보일 첫 글자. 결합 문자와 이모지를 자르지 않게 보이는 글자 하나로 센다. */
+export function initialOf(name: string): string {
+  for (const { segment } of new Intl.Segmenter("ko", { granularity: "grapheme" }).segment(name.trim())) return segment.toLocaleUpperCase();
+  return "";
+}
 
 /** 스페이스의 채팅을 최근 순으로. */
 export const threadsOf = (threads: readonly ChatThread[], spaceId: string) => threads.filter((thread) => thread.spaceId === spaceId).sort((a, b) => b.lastMessageAt - a.lastMessageAt || (a.id < b.id ? 1 : -1));

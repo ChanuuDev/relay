@@ -3,10 +3,11 @@ import { CHAT_ROUTING_VERSION, DEVICE_PATH, spaceFolderName, workDirUnusable } f
 import type {
   ChatRoom, ChatRoomAgendaClose, ChatRoomAgendaOpen, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomLinkInput, ChatRoomLinksResponse, ChatRoomPatch, ChatRoomRuleDrop, ChatRoomRuleInput, ChatRoomRulePatch, ChatRoomSay, ChatRoomSelf, ChatRoomSelfResponse, ChatRoomUnlink, ChatRoomsResponse,
   ChatAnswerInput, ChatAttachment, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatOpening, ChatPinInput, ChatPreviewInput, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatRunRef, ChatSendInput,
-  ChatSpaceDeleted, ChatSpaceInput, ChatSpaceMove, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatStartInput, ChatSteerInput, ChatTargetsResponse, ChatTurnInput, ChatUploadInput, NativeBotEffort, WorkDirIssue,
+  ChatSpaceDeleted, ChatSpaceImage, ChatSpaceInput, ChatSpaceMove, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatStartInput, ChatSteerInput, ChatTargetsResponse, ChatTurnInput, ChatUploadInput, NativeBotEffort, WorkDirIssue,
 } from "@relay/core";
 import type { BotRegistry } from "../bots/registry";
 import { moveRoomPlaces, removeRoomPlaces } from "../bots/native/memory-place";
+import { decodeProfile } from "../bots/native/profile";
 import type { BotStorage } from "../bots/native/store";
 import { RelayError } from "../errors";
 import type { ChatApiService } from "./chat-api";
@@ -22,6 +23,8 @@ const ROOMS = `${CHATS}/rooms`;
 const roomRoute = (id: string, action?: string) => `${ROOMS}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 const spaceRoute = (id: string, action?: string) => `${SPACES}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 const route = (id: string, action?: string) => `${CHATS}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
+/** 스페이스 이미지의 한 변(px). 목록과 설정 창에 보일 만큼만 남긴다. */
+const SPACE_IMAGE_SIZE = 256;
 /** 저장소는 PC의 답을 10초까지 기다린다(멈추기·허락·말 더하기). 그보다 넉넉히 둔다. */
 const CONTROL = { timeoutMs: 20_000 };
 const newRequestId = () => `req_${randomUUID().replaceAll("-", "")}`;
@@ -160,6 +163,13 @@ export class RemoteChatService implements ChatApiService {
     };
   }
 
+  /** 화면이 자른 그림을 작은 WebP로 다시 만들어 저장소에 넘긴다. 원본과 메타데이터는 남기지 않는다. */
+  private async pictured(image: string | null | undefined): Promise<{ image?: string | null }> {
+    if (image === undefined) return {};
+    const bytes = await decodeProfile(image, SPACE_IMAGE_SIZE);
+    return { image: bytes && Buffer.from(bytes).toString("base64") };
+  }
+
   async spaces(): Promise<ChatSpacesResponse> {
     const response = await this.link.read<ChatSpacesResponse>(SPACES);
     return { ...response, items: response.items.map((space) => this.placed(space)) };
@@ -167,17 +177,18 @@ export class RemoteChatService implements ChatApiService {
 
   /** 스페이스의 번호를 여기서 정한다. 응답을 잃어 다시 보내도 스페이스가 둘 생기지 않는다. */
   async createSpace(input: ChatSpaceInput): Promise<ChatSpaceResponse> {
-    const body = { ...input, id: input.id ?? `spc_${randomUUID().replaceAll("-", "")}`, ...this.stored(input.workDir) };
+    const body = { ...input, id: input.id ?? `spc_${randomUUID().replaceAll("-", "")}`, ...this.stored(input.workDir), ...await this.pictured(input.image) };
     if (input.bots.length) await this.options.sync?.().catch(() => { /* 저장소에 닿지 못하면 아래에서 알린다 */ });
     return this.spaced(await persist(() => this.link.call<ChatSpaceResponse>(SPACES, body)));
   }
 
   async updateSpace(id: string, patch: ChatSpacePatch): Promise<ChatSpaceResponse> {
-    const body = { ...patch, ...this.stored(patch.workDir) };
+    const body = { ...patch, ...this.stored(patch.workDir), ...await this.pictured(patch.image) };
     if (patch.bots?.length) await this.options.sync?.().catch(() => { /* 위와 같다 */ });
     return this.spaced(await this.link.call<ChatSpaceResponse>(spaceRoute(id), body));
   }
 
+  spaceImage(id: string): Promise<ChatSpaceImage> { return this.link.call(spaceRoute(id, "image")); }
   removeSpace(id: string): Promise<ChatSpaceDeleted> { return this.link.call(spaceRoute(id, "delete"), {}); }
   async spaceTargets(id: string): Promise<ChatTargetsResponse> { return this.fitted(await this.link.call<ChatTargetsResponse>(spaceRoute(id, "targets"))); }
   move(id: string, input: ChatSpaceMove): Promise<ChatDetailResponse> { return this.post(id, "space", input); }

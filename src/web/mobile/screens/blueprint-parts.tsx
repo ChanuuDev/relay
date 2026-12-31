@@ -111,7 +111,7 @@ export function BlueprintLists({ blueprints, active, rename, onSelect, onCreate,
         <button type="button" className="m-row" aria-current={item.id === active?.id ? "true" : undefined} onClick={() => onSelect(item.id)}
           onContextMenu={(event) => { event.preventDefault(); openMenu(item.id, event.clientX, event.clientY); }}>
           <Workflow aria-hidden="true" /><span>{blueprintLabel(item)}<small>노드 {item.graph.nodes.length} · 연결 {item.graph.edges.length}{item.project ? ` · ${item.project}` : ""}</small></span></button>
-        <button type="button" className="m-icon" aria-label={`‘${blueprintLabel(item)}’ 더보기`} aria-haspopup="menu" onClick={(event) => openMenu(item.id, event.clientX, event.clientY)}><Ellipsis aria-hidden="true" /></button>
+        <button type="button" className="m-icon" aria-label={`‘${blueprintLabel(item)}’ 더보기`} data-tooltip="더 보기" aria-haspopup="menu" onClick={(event) => openMenu(item.id, event.clientX, event.clientY)}><Ellipsis aria-hidden="true" /></button>
       </div>} />
     </section>
     {active && <section aria-label="노드 추가">

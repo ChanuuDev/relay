@@ -89,8 +89,8 @@ function RoomSchedules({ room }: { room: ChatRoom }) {
                 {moved && <button type="button" data-primary="" disabled={busy === item.id} onClick={() => void act(item, () => api.updateSchedule(item.botId, item.id, { room: scheduleRoom(room, item.room!.target) }))}><MapPinCheck aria-hidden="true" />지금 위치로 확인</button>}
                 <button type="button" disabled={busy === item.id || item.running || moved} onClick={() => void act(item, () => api.runSchedule(item.botId, item.id))}>
                   {item.running ? <LoaderCircle className="botset-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}지금 실행</button>
-                <button type="button" onClick={() => setEditing(item)}><Pencil aria-hidden="true" />고치기</button>
-                <button type="button" data-danger="" onClick={() => setRemoving(item)}><Trash2 aria-hidden="true" />지우기</button>
+                <button type="button" data-icon="" aria-label="고치기" data-tooltip="고치기" onClick={() => setEditing(item)}><Pencil aria-hidden="true" /></button>
+                <button type="button" data-icon="" data-danger="" aria-label="지우기" data-tooltip="지우기" onClick={() => setRemoving(item)}><Trash2 aria-hidden="true" /></button>
               </div>
             </article>; })}
       </section>

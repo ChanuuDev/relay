@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import { Dialog, Tabs } from "radix-ui";
-import { CalendarDays, ExternalLink, FolderInput, Layers, ListTodo, MessagesSquare, Monitor, Pencil, Pin, Plus, RefreshCw, Search, Settings2, SquarePen, Trash2, Users, X } from "lucide-react";
+import { CalendarDays, ExternalLink, FolderInput, ListTodo, MessagesSquare, Monitor, Pencil, Pin, Plus, RefreshCw, Search, Settings2, SquarePen, Trash2, Users, X } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, type ChatSpace } from "@relay/core";
 import { canMove, workDirText } from "../../components/apps/chat-spaces";
-import { useSpaces } from "../../lib/chat-spaces";
-import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useBotTrouble, useListedBots } from "../../components/apps/chat-bots";
+import { threadsOf, useSpaces } from "../../lib/chat-spaces";
+import { workState } from "../../lib/chat-status";
+import { agoOf, BotMark, openBotSettings, ThreadMark, useBotDialog, useBotTrouble, useListedBots, WorkBadges } from "../../components/apps/chat-bots";
+import { SpaceAvatar } from "../../components/apps/space-avatar";
 import { ATTACHMENT_ICONS, ATTACHMENT_LABELS, attachmentKey, openAttachment } from "../../components/apps/chat-attach";
 import { ChatChangesRow } from "../../components/apps/git-links";
 import { ConfirmDialog } from "../../components/desktop/confirm-dialog";
@@ -48,22 +50,23 @@ function BotRow({ bot, missing }: { bot: ChatBot; missing?: boolean }) {
     <button type="button" className="m-row" disabled={missing} aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} onClick={() => useChat.getState().draft(bot)}>
       <BotLabel bot={bot} missing={missing} />{!missing && <SquarePen className="m-row-go" aria-hidden="true" />}
     </button>
-    {!missing && bot.adapterId === NATIVE_ADAPTER && canConfigureBots && <button type="button" className="m-icon" aria-label={`${bot.name} 설정`} onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
+    {!missing && bot.adapterId === NATIVE_ADAPTER && canConfigureBots && <button type="button" className="m-icon" aria-label={`${bot.name} 설정`} data-tooltip="봇 설정" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
   </li>;
 }
 
-function SpaceLabel({ space }: { space: ChatSpace }) {
+function SpaceLabel({ space, threads }: { space: ChatSpace; threads?: readonly ChatThread[] }) {
   const placed = space.bots.filter((bot) => !bot.missing).map((bot) => bot.name);
-  return <><Layers aria-hidden="true" /><span>{space.name}<small>{[space.workDirIssue ? "폴더 확인 필요" : space.workDirName, placed.length ? placed.join(" · ") : "배치된 봇 없음"].filter(Boolean).join(" · ")}</small></span></>;
+  return <><SpaceAvatar space={space} size={26} /><span>{space.name}<small>{threads && <WorkBadges threads={threads} />}{[space.workDirIssue ? "폴더 확인 필요" : space.workDirName, placed.length ? placed.join(" · ") : "배치된 봇 없음"].filter(Boolean).join(" · ")}</small></span></>;
 }
 
 /** 스페이스 한 줄: 누르면 그 스페이스에서 새 대화, 톱니는 스페이스 설정. */
 function SpaceRow({ space }: { space: ChatSpace }) {
-  return <li className="m-bot" data-space={space.id}>
+  const all = useChat((state) => state.threads), threads = useMemo(() => threadsOf(all, space.id), [all, space.id]);
+  return <li className="m-bot" data-space={space.id} data-working={threads.some((thread) => workState(thread) === "working") || undefined}>
     <button type="button" className="m-row" aria-label={`${space.name} 스페이스에서 새 채팅`} onClick={() => useChat.getState().openSpace(space.id)}>
-      <SpaceLabel space={space} /><SquarePen className="m-row-go" aria-hidden="true" />
+      <SpaceLabel space={space} threads={threads} /><SquarePen className="m-row-go" aria-hidden="true" />
     </button>
-    <button type="button" className="m-icon" aria-label={`${space.name} 스페이스 설정`} onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
+    <button type="button" className="m-icon" aria-label={`${space.name} 스페이스 설정`} data-tooltip="스페이스 설정" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
   </li>;
 }
 
@@ -160,7 +163,7 @@ export function ChatList() {
         const picked = view.kind === "thread" && view.id === thread.id;
         return <li key={thread.id}><button type="button" className="m-row" aria-current={picked ? "true" : undefined} data-state={thread.state} onClick={() => { if (picked) closePanel(); else void useChat.getState().select(thread.id); }}>
           <BotMark id={thread.adapterId === NATIVE_ADAPTER ? nativeBotId(thread.targetId) : null} agent={thread.agent ?? agents.get(thread.targetId)} size={26} /><span>{thread.title}<small>{[thread.spaceId ? spaceNames.get(thread.spaceId) : null, thread.targetName, agoOf(thread.lastMessageAt)].filter(Boolean).join(" · ")}</small></span>
-          {thread.asking ? <AskingMark /> : thread.state !== "idle" && <span className="chat-dot" data-state={thread.state} role="img" aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
+          <ThreadMark thread={thread} />
         </button></li>;
       })}</ul> : <p className="m-info-empty">{needle ? "찾는 대화가 없습니다." : status === "loading" ? "대화를 불러오는 중입니다." : "아직 나눈 대화가 없습니다. 오른쪽 위의 새 대화 버튼을 눌러 시작하세요."}</p>}
     </Tabs.Content>

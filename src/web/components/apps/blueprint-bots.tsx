@@ -164,8 +164,8 @@ export function BlueprintBotsView() {
             <p className="bp-muted">Relay·Orca·Webhook 봇을 한눈에 확인하고, 블루프린트 설계도를 바로 전달할 수 있습니다.</p>
           </div>
           <div className="bp-bots-head-actions">
-            <Button type="button" variant="outline" size="xs" disabled={botsLoading} onClick={() => void fetchBots(true)}>
-              <RefreshCw className={botsLoading ? "bp-spin" : undefined} aria-hidden="true" />새로고침
+            <Button type="button" variant="outline" size="icon-xs" aria-label="새로고침" title="새로 고침" disabled={botsLoading} onClick={() => void fetchBots(true)}>
+              <RefreshCw className={botsLoading ? "bp-spin" : undefined} aria-hidden="true" />
             </Button>
             <Button type="button" size="xs" onClick={openNewForm}>
               <Plus aria-hidden="true" />Webhook 봇 추가
@@ -340,11 +340,11 @@ export function BlueprintBotsView() {
                   </Button>
                   {profile && (
                     <>
-                      <Button type="button" variant="outline" size="xs" onClick={() => openEditProfile(profile)}>
-                        <Pencil aria-hidden="true" />수정
+                      <Button type="button" variant="outline" size="icon-xs" aria-label="수정" title="수정" onClick={() => openEditProfile(profile)}>
+                        <Pencil aria-hidden="true" />
                       </Button>
-                      <Button type="button" variant="ghost" size="xs" onClick={() => void deleteBotProfile(profile.id)}>
-                        <Trash2 aria-hidden="true" />삭제
+                      <Button type="button" variant="ghost" size="icon-xs" aria-label="삭제" title="삭제" onClick={() => void deleteBotProfile(profile.id)}>
+                        <Trash2 aria-hidden="true" />
                       </Button>
                     </>
                   )}

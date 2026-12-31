@@ -13,7 +13,7 @@ import { DB, schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
 import {
   NATIVE_ADAPTER, bindingsOf, botDevice, botOf, botTargetsOf, bump, currentSession, deleteThreads, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
-  pendingOf, placedIn, readContext, reserveTurn, revisionOf, spaceBrief, spaceOf, switchable, threadView, waitingMessages, workScopeOf, type BotRow, type MessageRow, type SpaceRow, type ThreadRow, type TurnRow,
+  pendingOf, placedIn, readContext, reserveTurn, revisionOf, spaceBrief, spaceOf, stoppedThreads, switchable, threadView, waitingMessages, workScopeOf, type BotRow, type MessageRow, type SpaceRow, type ThreadRow, type TurnRow,
 } from "./chat.repository.js";
 import { ChatSignals } from "./chat.signals.js";
 
@@ -75,10 +75,10 @@ export class ChatService {
       .innerJoin(chatDispatch, and(eq(chatDispatch.userId, chatTurns.userId), eq(chatDispatch.threadId, chatTurns.threadId), eq(chatDispatch.turnId, chatTurns.id)))
       .innerJoin(chatMessages, and(eq(chatMessages.userId, chatTurns.userId), eq(chatMessages.threadId, chatTurns.threadId), eq(chatMessages.id, chatTurns.replyId)))
       .where(and(eq(chatTurns.userId, userId), inArray(chatTurns.state, ["preparing", "queued", "starting", "accepted", "uncertain"])));
-    const live = new Map(turns.map((item) => [item.turn.threadId, item]));
+    const live = new Map(turns.map((item) => [item.turn.threadId, item])), stopped = await stoppedThreads(this.db, userId);
     return { schemaVersion: 1, revision, memoPrompt: true, items: rows.map((row) => {
       const item = live.get(row.id);
-      return threadView(row, item ? { pending: pendingOf(item.turn, item.runId), asking: item.asking && row.state === "working" } : {});
+      return threadView(row, item ? { pending: pendingOf(item.turn, item.runId), asking: item.asking && row.state === "working" } : { stopped: stopped.has(row.id) });
     }) };
   }
 
@@ -94,7 +94,8 @@ export class ChatService {
       const turn = await liveTurn(tx, userId, id);
       const dispatch = turn && await dispatchOf(tx, userId, id, turn.id);
       const asking = thread.state === "working" && messages.some((row) => row.state === "working" && row.activity?.asks?.length);
-      return { schemaVersion: 1 as const, revision, thread: threadView(thread, { pending: turn && dispatch ? pendingOf(turn, dispatch.runId) : null, asking }), messages: messages.map((row) => ({ ...messageView(row, row.turnId ? handoffs.get(row.turnId) : undefined), ...(row.role === "assistant" && row.turnId && devices.has(row.turnId) ? { deviceId: devices.get(row.turnId)! } : {}) })) };
+      const stopped = (await stoppedThreads(tx, userId, id)).has(id);
+      return { schemaVersion: 1 as const, revision, thread: threadView(thread, { pending: turn && dispatch ? pendingOf(turn, dispatch.runId) : null, asking, stopped }), messages: messages.map((row) => ({ ...messageView(row, row.turnId ? handoffs.get(row.turnId) : undefined), ...(row.role === "assistant" && row.turnId && devices.has(row.turnId) ? { deviceId: devices.get(row.turnId)! } : {}) })) };
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 

@@ -512,13 +512,13 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="새 설계도" title="새 설계도" onClick={() => createBlueprint()}>
                   <Plus aria-hidden="true" />
                 </Button>
-                <Button type="button" variant="ghost" size="icon-sm" disabled={!active} aria-label="그룹 추가" title="그룹 추가: 하위 메모와 그룹을 묶을 빈 그룹 (보드 우클릭으로도 가능)" onClick={() => active && addNode(active.id, "group")}>
+                <Button type="button" variant="ghost" size="icon-sm" disabled={!active} aria-label="그룹 추가" title="그룹 추가" onClick={() => active && addNode(active.id, "group")}>
                   <FolderTree aria-hidden="true" />
                 </Button>
-                <Button type="button" variant="ghost" size="icon-sm" disabled={!outputNode} aria-label="필수 기준" title="필수 기준에 연결할 메모·폴더·세션 선택" onClick={() => openOutputPicker("must")}>
+                <Button type="button" variant="ghost" size="icon-sm" disabled={!outputNode} aria-label="필수 기준" title="필수 기준 고르기" onClick={() => openOutputPicker("must")}>
                   <ShieldCheck aria-hidden="true" />
                 </Button>
-                <Button type="button" variant="ghost" size="icon-sm" disabled={!outputNode} aria-label="작업 세션" title="작업 세션에 연결할 세션 선택" onClick={() => openOutputPicker("sessions")}>
+                <Button type="button" variant="ghost" size="icon-sm" disabled={!outputNode} aria-label="작업 세션" title="작업 세션 고르기" onClick={() => openOutputPicker("sessions")}>
                   <Terminal aria-hidden="true" />
                 </Button>
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="자동 정렬" title="자동 정렬"

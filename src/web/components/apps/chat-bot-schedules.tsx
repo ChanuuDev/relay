@@ -114,8 +114,8 @@ export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenC
                 {item.running ? <LoaderCircle className="botset-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}지금 실행</Button>
               {item.room ? <Button type="button" size="xs" variant="ghost" onClick={() => void openApp("messenger", { room: item.room!.id })}><MessagesSquare aria-hidden="true" />대화방 보기</Button>
                 : item.threadId && onOpenChat && <Button type="button" size="xs" variant="ghost" onClick={() => onOpenChat(item.threadId!)}><MessageSquare aria-hidden="true" />채팅 보기</Button>}
-              <Button type="button" size="xs" variant="ghost" onClick={() => setEditing(item)}><Pencil aria-hidden="true" />고치기</Button>
-              <Button type="button" size="xs" variant="ghost" data-danger="" onClick={() => setRemoving(item)}><Trash2 aria-hidden="true" />지우기</Button>
+              <Button type="button" size="icon-xs" variant="ghost" aria-label="고치기" title="고치기" onClick={() => setEditing(item)}><Pencil aria-hidden="true" /></Button>
+              <Button type="button" size="icon-xs" variant="ghost" data-danger="" aria-label="지우기" title="지우기" onClick={() => setRemoving(item)}><Trash2 aria-hidden="true" /></Button>
             </div>
           </article>)}
       </section>

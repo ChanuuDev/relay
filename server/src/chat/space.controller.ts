@@ -30,6 +30,9 @@ export class SpaceController {
   @Get(":id/targets")
   targets(@Auth() auth: AuthContext, @Param("id") id: string) { return this.spaces.targets(auth.userId, id); }
 
+  @Get(":id/image")
+  image(@Auth() auth: AuthContext, @Param("id") id: string) { return this.spaces.image(auth.userId, id); }
+
   @Post(":id") @HttpCode(200)
   update(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.spaces.update(auth.userId, id, parseChatSpacePatch(body)); }
 

@@ -216,7 +216,7 @@ export function AttachmentChip({ kind, id, onRemove }: { kind: "note" | "task"; 
       onClick={() => (kind === "note" ? openNote(id) : openTask(id))}>
       <Icon aria-hidden="true" /><span>{label ?? (kind === "note" ? "찾을 수 없는 메모" : "찾을 수 없는 Task")}</span>
     </button>
-    {onRemove && <button type="button" className="planner-chip-remove" aria-label={`${label ?? "첨부"} 빼기`} onClick={onRemove}><X aria-hidden="true" /></button>}
+    {onRemove && <button type="button" className="planner-chip-remove" aria-label={`${label ?? "첨부"} 빼기`} data-tooltip="빼기" onClick={onRemove}><X aria-hidden="true" /></button>}
   </span>;
 }
 
@@ -249,7 +249,7 @@ function BlueprintChip({ id, onRemove }: { id: string; onRemove?: () => void }) 
     <button type="button" className="planner-chip-open" disabled={label === null} data-tooltip={label === null ? undefined : "블루프린트 앱에서 열기"} onClick={() => openBlueprint(id)}>
       <Workflow aria-hidden="true" /><span>{label ?? "찾을 수 없는 블루프린트"}</span>
     </button>
-    {onRemove && <button type="button" className="planner-chip-remove" aria-label={`${label ?? "블루프린트"} 빼기`} onClick={onRemove}><X aria-hidden="true" /></button>}
+    {onRemove && <button type="button" className="planner-chip-remove" aria-label={`${label ?? "블루프린트"} 빼기`} data-tooltip="빼기" onClick={onRemove}><X aria-hidden="true" /></button>}
   </span>;
 }
 

@@ -42,7 +42,7 @@ export function OpenNotes({ items, tabs, selected, onOpen, onClose, onMenu }: {
     <ul className="m-rows">{shown.map((id) => { const note = items[id] as Note, Icon = noteIcon(note); return <li key={id} className="m-bot">
       <button type="button" className="m-row" aria-current={id === selected ? "true" : undefined} onClick={() => onOpen(id)} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onMenu(id, event.clientX, event.clientY); }}>
         <Icon aria-hidden="true" /><span>{labelOf(note)}<small>{pathOf(items, note.parentId).map((folder) => folder.name).join(" / ") || "모든 메모"}</small></span></button>
-      <button type="button" className="m-icon" aria-label={`‘${labelOf(note)}’ 닫기`} onClick={() => onClose([id])}><X aria-hidden="true" /></button>
+      <button type="button" className="m-icon" aria-label={`‘${labelOf(note)}’ 닫기`} data-tooltip="닫기" onClick={() => onClose([id])}><X aria-hidden="true" /></button>
     </li>; })}</ul>
   </section>;
 }

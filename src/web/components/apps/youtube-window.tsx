@@ -139,7 +139,7 @@ function StartPage({ recent, onOpen, onRemove, onClear }: {
               : <span className="recent-thumb recent-playlist" aria-hidden="true"><ListVideo /></span>}
             <span className="recent-caption">{label(entry)}</span>
           </button>
-          <button type="button" className="recent-remove" aria-label={`${label(entry)} 지우기`} onClick={() => onRemove(entry.target)}><X aria-hidden="true" /></button>
+          <button type="button" className="recent-remove" aria-label={`${label(entry)} 지우기`} data-tooltip="지우기" onClick={() => onRemove(entry.target)}><X aria-hidden="true" /></button>
         </li>)}
       </ul>
     </section>}

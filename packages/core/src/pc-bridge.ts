@@ -7,8 +7,8 @@
 const CHATS = /^\/api\/v1\/chats(?:\/(?:bots|uploads(?:\/[0-9a-f]{32})?|[A-Za-z0-9_-]{1,120}(?:\/(?:messages|answer|retry|stop|rename|model|effort|delete))?))?$/;
 /** 에이전트·봇 전환과 스페이스 이동의 요청. 읽기와 쓰기를 섞지 않도록 메서드를 하나씩만 받는다. */
 const ROUTES = /^\/api\/v1\/chats\/[A-Za-z0-9_-]{1,120}\/(targets|preview|turns|pin|resolve|space)$/;
-/** 스페이스 하나를 고치거나(POST) 지우고(POST), 그 스페이스에서 고를 봇을 읽는다(GET). 목록과 만들기(`/chats/spaces`)는 CHATS가 받는다. */
-const SPACES = /^\/api\/v1\/chats\/spaces\/[A-Za-z0-9_-]{1,120}(?:\/(delete|targets))?$/;
+/** 스페이스 하나를 고치거나(POST) 지우고(POST), 그 스페이스에서 고를 봇과 이미지를 읽는다(GET). 목록과 만들기(`/chats/spaces`)는 CHATS가 받는다. */
+const SPACES = /^\/api\/v1\/chats\/spaces\/[A-Za-z0-9_-]{1,120}(?:\/(delete|targets|image))?$/;
 /**
  * 대화방(Messenger) 하나: 읽기(GET)·고치기(POST), 지우기·말하기·안건 열기와 닫기·안건에 자료 잇기와 풀기·공통 지침과 결정사항(POST). 자료 쪽에서 본 연결(`/chats/rooms/links`)은 읽기만 한다. 목록과 만들기(`/chats/rooms`)는 CHATS가 받는다.
  * 봇이 자기 차례 안에서 쓰는 `/chats/rooms/self`는 그 PC의 CLI만 쓰므로 넘기지 않는다.
@@ -25,7 +25,7 @@ export function pcChatRequest(method: string, pathname: string): boolean {
   if (room?.[1] === "links") return method === "GET" && !room[2];
   if (room) return room[1] !== "self" && (method === "POST" || (method === "GET" && !room[2]));
   const space = SPACES.exec(pathname);
-  if (space) return method === (space[1] === "targets" ? "GET" : "POST");
+  if (space) return method === (space[1] === "targets" || space[1] === "image" ? "GET" : "POST");
   const route = ROUTES.exec(pathname);
   if (route) return method === (route[1] === "targets" ? "GET" : "POST");
   if (CHATS.test(pathname) || BOTS_BOTH.test(pathname)) return method === "GET" || method === "POST";

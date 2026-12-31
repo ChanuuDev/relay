@@ -90,15 +90,18 @@ async function makeBot(page: Page, fill?: (dialog: ReturnType<typeof settings>) 
   return { chat, group: chat.locator(".chat-bot", { hasText: BOT }), input: chat.getByLabel("보낼 말") };
 }
 
-test("보내기와 말 더하기, 답 멈추기에 마우스를 올려도 툴팁이 입력창을 덮지 않는다", async ({ page }) => {
+test("보내기와 말 더하기, 답 멈추기는 짧은 툴팁으로 이름을 알리고 입력한 글을 가리지 않는다", async ({ page }) => {
   await ready(page);
   const { chat, input } = await makeBot(page);
   const hover = async (name: string) => {
     const button = chat.getByRole("button", { name, exact: true });
     await button.hover();
-    await page.waitForTimeout(350); // 공통 툴팁의 표시 지연 250ms가 지난 뒤 확인한다.
-    await expect(page.locator(".button-tooltip")).toHaveCount(0);
+    const hint = page.locator(".button-tooltip");
+    await expect(hint).toHaveText(name);
     await expect(button).not.toHaveAttribute("title");
+    const [tip, text] = [(await hint.boundingBox())!, (await input.boundingBox())!];
+    expect(tip.x >= text.x + text.width || tip.x + tip.width <= text.x || tip.y >= text.y + text.height || tip.y + tip.height <= text.y, `${name} 툴팁이 글을 가림`).toBe(true);
+    await shot(chat.locator(".chat-stage"), `composer-tooltip-${name}`);
   };
   await input.fill("작업을 확인해 주세요 #more");
   await hover("보내기");
@@ -107,7 +110,6 @@ test("보내기와 말 더하기, 답 멈추기에 마우스를 올려도 툴팁
   await hover("답 멈추기");
   await input.fill("추가로 확인할 내용");
   await hover("말 더하기");
-  await shot(chat.locator(".chat-stage"), "subagent-no-tooltips");
   await input.press("Enter");
   await expect(chat.locator(".chat-reply")).toContainText("추가로 확인할 내용");
 });

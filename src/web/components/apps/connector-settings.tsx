@@ -80,7 +80,7 @@ export function ConnectorSettings() {
   return <section className="settings-group" id="connector-settings">
     <div className="account-settings-head">
       <h3>연결 계정</h3>
-      <Button type="button" size="xs" variant="ghost" disabled={refreshing} onClick={() => void refresh()}><RefreshCw className={refreshing ? "account-spin" : undefined} aria-hidden="true" />새로 고침</Button>
+      <Button type="button" size="icon-xs" variant="ghost" aria-label="연결 계정 새로 고침" title="새로 고침" disabled={refreshing} onClick={() => void refresh()}><RefreshCw className={refreshing ? "account-spin" : undefined} aria-hidden="true" /></Button>
     </div>
     {problem && <p className="settings-note settings-error" role="alert">{problem}</p>}
     {notice && <p className="settings-note connector-notice" role="status">{notice}</p>}

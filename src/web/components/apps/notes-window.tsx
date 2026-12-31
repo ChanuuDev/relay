@@ -443,12 +443,12 @@ export function NotesWindow() {
       {!mobile && <>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="새 폴더" title="새 폴더" onClick={() => newFolder()}><FolderPlus aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="새 메모" title="새 메모" onClick={() => newNote()}><SquarePen aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" id="notes-upload" aria-label="파일 올리기" title="파일 올리기: 소스 코드·그림·PDF를 메모로 올립니다" disabled={status !== "ready"}
+      <Button type="button" variant="ghost" size="icon-sm" id="notes-upload" aria-label="파일 올리기" title="파일 올리기" disabled={status !== "ready"}
         onClick={() => pickUpload()}><FileUp aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="삭제" title="삭제" disabled={!current} onClick={() => removeItem(selected)}><Trash aria-hidden="true" /></Button>
       </>}
       <Button type="button" variant="ghost" size="icon-sm" id="notes-graph-toggle" className="notes-graph-toggle" aria-label="그래프 보기" aria-pressed={graphOpen && !graphLeaving}
-        title={graphOpen ? "그래프 닫기: 편집기로 돌아갑니다" : "그래프 보기: 메모 사이의 연결을 지식 그래프로 봅니다"} onClick={toggleGraph}><Waypoints aria-hidden="true" /></Button>
+        title={graphOpen ? "그래프 닫기" : "그래프 보기"} onClick={toggleGraph}><Waypoints aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" id="notes-more" aria-label="내보내기·가져오기" title={mobile ? undefined : "내보내기·가져오기"} aria-haspopup="menu"
         aria-expanded={menu?.kind === "tools" && !menuLeaving} onClick={(event) => {
           // 창 오른쪽 끝의 단추라 메뉴(최소 폭 200px)의 오른쪽 끝을 단추에 맞춰 창 안쪽으로 연다.
@@ -480,9 +480,9 @@ export function NotesWindow() {
           </InputGroup>
           {/* 목록 도구: 열린 메모의 자리를 펼쳐 보이기, 폴더를 모두 접기. */}
           <Button type="button" variant="ghost" size="icon-sm" className="notes-side-tool" aria-label="목록에서 위치 보기" disabled={!current}
-            title="목록에서 위치 보기: 열린 메모가 든 폴더를 펼치고 그 행으로 갑니다" onClick={() => locate()}><Crosshair aria-hidden="true" /></Button>
+            title="목록에서 위치 보기" onClick={() => locate()}><Crosshair aria-hidden="true" /></Button>
           <Button type="button" variant="ghost" size="icon-sm" className="notes-side-tool" aria-label="모두 접기" disabled={!Object.keys(expanded).length}
-            title="모두 접기: 목록의 폴더를 모두 접습니다" onClick={collapseAll}><ListChevronsDownUp aria-hidden="true" /></Button>
+            title="모두 접기" onClick={collapseAll}><ListChevronsDownUp aria-hidden="true" /></Button>
         </div>}
         {mobile && tools}
         {mobile && <OpenNotes items={items} tabs={tabs} selected={selected} onOpen={(id) => { if (id === selected && !graphOpen) closePanel(); else { closeGraph(true); openTab(id); } }}

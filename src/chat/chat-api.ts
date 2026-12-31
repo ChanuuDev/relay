@@ -3,7 +3,7 @@ import {
   parseChatSpaceMove, parseChatSpacePatch, parseChatStart, parseChatSteer, parseChatTurn, parseChatUpload, targetUnsupported,
   type ChatRoomAgendaClose, type ChatRoomAgendaOpen, type ChatRoomDeleted, type ChatRoomDetail, type ChatRoomInput, type ChatRoomLinkInput, type ChatRoomLinksResponse, type ChatRoomPatch, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomUnlink, type ChatRoomsResponse,
   type ChatAnswerInput, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse, type ChatReceipt, type ChatResolveInput, type ChatRunRef,
-  type ChatSendInput, type ChatSpaceDeleted, type ChatSpaceInput, type ChatSpaceMove, type ChatSpacePatch, type ChatSpaceResponse, type ChatSpacesResponse, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
+  type ChatSendInput, type ChatSpaceDeleted, type ChatSpaceImage, type ChatSpaceInput, type ChatSpaceMove, type ChatSpacePatch, type ChatSpaceResponse, type ChatSpacesResponse, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
 import { RelayError } from "../errors";
 
@@ -39,6 +39,7 @@ export interface ChatApiService {
   createSpace?(input: ChatSpaceInput): Promise<ChatSpaceResponse>;
   updateSpace?(id: string, patch: ChatSpacePatch): Promise<ChatSpaceResponse>;
   removeSpace?(id: string): Promise<ChatSpaceDeleted>;
+  spaceImage?(id: string): Promise<ChatSpaceImage>;
   /** 스페이스에서 새 채팅을 열 때 고를 수 있는 봇. */
   spaceTargets?(id: string): Promise<ChatTargetsResponse>;
   /** 채팅을 스페이스로 옮기거나 미분류로 뺀다. */
@@ -71,11 +72,11 @@ export const CHAT_SPACES_PATH = "/api/v1/chats/spaces";
 export const CHAT_ROOMS_PATH = "/api/v1/chats/rooms";
 
 /** Relay Chat API의 경로. 채팅은 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|spaces/[^/]+(?:/(?:delete|targets))?|rooms/[^/]+(?:/(?:delete|messages|agendas(?:/[^/]+/(?:close|links(?:/remove)?))?|rules(?:/[^/]+(?:/delete)?)?))?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?))?$`);
+export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|spaces/[^/]+(?:/(?:delete|targets|image))?|rooms/[^/]+(?:/(?:delete|messages|agendas(?:/[^/]+/(?:close|links(?:/remove)?))?|rules(?:/[^/]+(?:/delete)?)?))?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?))?$`);
 
 const UPLOAD = new RegExp(`^/api/v1/chats/uploads/([0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})$`);
 /** 스페이스 하나. `spaces`는 채팅 ID로 쓰지 않으므로 채팅 경로보다 먼저 본다. */
-const SPACE = /^\/api\/v1\/chats\/spaces\/([^/]+)(?:\/(delete|targets))?$/;
+const SPACE = /^\/api\/v1\/chats\/spaces\/([^/]+)(?:\/(delete|targets|image))?$/;
 /** 대화방 하나. `rooms`도 채팅 ID로 쓰지 않으므로 채팅 경로보다 먼저 본다. */
 const ROOM = /^\/api\/v1\/chats\/rooms\/([^/]+)(?:\/(delete|messages|agendas)(?:\/([^/]+)\/close)?)?$/;
 /** 자료 쪽에서 본 연결. 방 하나보다 먼저 본다. */
@@ -188,6 +189,11 @@ export async function serveChat(
       only(method, "GET", "스페이스의 봇 목록");
       if (!service.spaceTargets) throw noSpaces();
       return { status: 200, body: await service.spaceTargets(spaceId) };
+    }
+    if (space[2] === "image") {
+      only(method, "GET", "스페이스 이미지");
+      if (!service.spaceImage) throw noSpaces();
+      return { status: 200, body: await service.spaceImage(spaceId) };
     }
     only(method, "POST", "스페이스 고치기");
     if (space[2] === "delete") { if (!service.removeSpace) throw noSpaces(); return { status: 200, body: await service.removeSpace(spaceId) }; }

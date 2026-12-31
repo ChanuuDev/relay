@@ -37,7 +37,7 @@ export function checkSchema(found: Record<string, string>) {
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const masked = (text: string) => text.replace(/[^\s]/gu, "가");
-const blocked = new Set("source_key external_ref_json meta_json active_session_key session_key external_ref error last_error source_repo source_path source_commit api_key_source activity usage rate work_dir work_dir_name".split(" "));
+const blocked = new Set("source_key external_ref_json meta_json active_session_key session_key external_ref error last_error source_repo source_path source_commit api_key_source activity usage rate work_dir work_dir_name image".split(" "));
 const opaque = new Set("metadata context_policy secret_json options_json config_json".split(" "));
 const identifiers = new Set("id thread_id turn_id parent_id parent_session_id session_id bot_id blueprint_id sender_id space_id room_id agenda_id reply_id note_id call_id host_bot_id from_bot_id to_bot_id source_bot_id schedule_id context_start_id retry_of delivery_id superseded_by design blueprint provider_session_id target_id request_id".split(" "));
 const textFields = new Set("blueprint_title target_name subject extra_note sender_name title text name body preview summary memo description reply project session_name bot_name source_bot_name from_bot_name to_bot_name preface result expression model observed_model requested_model cli_version work_scope end_reason".split(" "));

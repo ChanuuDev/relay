@@ -225,10 +225,14 @@ describe("채팅 API", () => {
     expect(stopped.thread.state).toBe("idle");
     expect(stopped.messages[1]!.state).toBe("failed");
     expect(stopped.messages[1]!.error).toContain("기다리기를 그만두었습니다");
+    // 마지막 답을 멈춘 채팅이라고 알리고, 이어 말하면 사라진다.
+    const marked = async () => ((await (await call("GET", "/api/v1/chats")).json()) as ChatListResponse).items.find((item) => item.id === id)!.stopped;
+    expect([stopped.thread.stopped, await marked()]).toEqual([true, true]);
     // 늦게 온 답은 쓰지 않는다.
     bot.updates.push({ state: "done", text: "늦은 답", activity: quiet });
     expect((await sync(id)).messages[1]!.text).toBe("");
     expect((await call("POST", `/api/v1/chats/${id}/messages`, { text: "다시 물어볼게요" })).status).toBe(201);
+    expect(await marked()).toBeUndefined();
     await service.settled();
     expect(bot.sent[1]!.externalRef).toEqual({ chatId: "c1", turn: 1 });
   });

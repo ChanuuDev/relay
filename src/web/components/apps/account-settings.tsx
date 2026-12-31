@@ -47,8 +47,8 @@ export function AccountSettings() {
   return <section className="settings-group" id="agent-accounts">
     <div className="account-settings-head">
       <h3>에이전트 계정</h3>
-      <Button type="button" size="xs" variant="ghost" disabled={refreshing} onClick={() => void refreshAll()}>
-        <RefreshCw className={refreshing ? "account-spin" : undefined} aria-hidden="true" />새로 고침
+      <Button type="button" size="icon-xs" variant="ghost" aria-label="계정 새로 고침" title="새로 고침" disabled={refreshing} onClick={() => void refreshAll()}>
+        <RefreshCw className={refreshing ? "account-spin" : undefined} aria-hidden="true" />
       </Button>
     </div>
     {notice && <p className="settings-note settings-error" role="alert">{notice}</p>}

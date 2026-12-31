@@ -44,6 +44,101 @@ test("왼쪽 목록의 새 채팅 버튼은 아이콘만 보이고, 아이콘 �
   expect(errors).toEqual([]);
 });
 
+test("스페이스와 봇 줄은 상태별 개수를 배지로 보이고, 진행 중이면 이름에 색을 칠하며, 펼침 표시는 줄마다 같은 자리에 있다", async ({ page }) => {
+  const bot = (await api("/api/v1/bots/native", { name: "개발 봇", engine: "claude", level: "work", ask: true, projectPaths: [env.dir] })).bot;
+  const space = async (name: string) => (await api("/api/v1/chats/spaces", { name, workDir: null, workDirName: null, bots: [bot.id] })).space.id as string;
+  const busy = await space("릴레이 프로젝트");
+  await space("cosa");
+  const start = async (text: string) => {
+    let id = "";
+    await expect(async () => { id = (await api("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${bot.id}` }, text, spaceId: busy })).thread.id; }).toPass({ timeout: 20_000 });
+    return id;
+  };
+  const stopped = await start("#slow 옛 기록 검토");
+  await expect.poll(async () => (await api(`/api/v1/chats/${stopped}`)).thread.state).toBe("working");
+  await api(`/api/v1/chats/${stopped}/stop`, {});
+  await finished(page, stopped);
+  await finished(page, await start("#crash 배포 점검"));
+  const working = [await start("#slow 로그 정리"), await start("#slow 문서 정리")];
+  const asking = await start("원격에 올려 줘 #ask");
+
+  const { chat, errors } = await open(page), side = chat.locator(".chat-sidebar"), hint = page.getByRole("tooltip");
+  const row = (name: string) => side.locator(".chat-space", { hasText: name }).locator(".chat-bot-row"), badges = row("릴레이 프로젝트").locator(".chat-work-badge");
+  await expect(badges).toHaveText(["+2", "1", "1", "1"], { timeout: 20_000 });
+  expect(await badges.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).toEqual(["진행 중 2개", "승인·답변 대기 1개", "멈춤 1개", "오류 1개"]);
+  await expect(row("cosa").locator(".chat-work-badge")).toHaveCount(0);
+  const tone = (name: string) => row(name).locator(".chat-bot-name").evaluate((item) => getComputedStyle(item).color);
+  expect(await tone("릴레이 프로젝트")).not.toBe(await tone("cosa"));
+  // 배지가 많아도 이름을 자르거나 줄의 단추와 겹치지 않는다.
+  expect(await row("릴레이 프로젝트").evaluate((item) => {
+    const name = item.querySelector<HTMLElement>(".chat-bot-name")!, right = Math.max(...Array.from(item.querySelectorAll(".chat-work-badge"), (badge) => badge.getBoundingClientRect().right));
+    return [name.scrollWidth <= name.clientWidth, right <= item.querySelector(".chat-bot-gear")!.getBoundingClientRect().left];
+  })).toEqual([true, true]);
+  await badges.first().hover();
+  await expect(hint).toContainText("진행 중 2개");
+  await expect(hint).toContainText("로그 정리");
+  await shot(page, "space-status");
+  await page.mouse.move(0, 0);
+
+  // 폴더 확인 같은 꼬리표나 단추 수가 달라도 펼침 표시는 같은 세로줄에 있고, 그 자리를 눌러도 펼쳐진다.
+  const chevrons = side.locator(".chat-bot-row .chat-bot-chevron");
+  expect(await chevrons.count()).toBeGreaterThan(2);
+  const centers = await chevrons.evaluateAll((items) => items.map((item) => { const box = item.getBoundingClientRect(); return Math.round(box.x + box.width / 2); }));
+  expect(new Set(centers).size).toBe(1);
+  await row("cosa").scrollIntoViewIfNeeded();
+  const toggle = row("cosa").locator(".chat-bot-toggle"), was = await toggle.getAttribute("aria-expanded"), box = (await row("cosa").boundingBox())!;
+  await page.mouse.click(centers[0]!, box.y + box.height / 2);
+  await expect(toggle).not.toHaveAttribute("aria-expanded", was!);
+
+  // 진행 중인 것이 없어지면 배지와 색이 함께 사라진다.
+  for (const id of working) await api(`/api/v1/chats/${id}/stop`, {});
+  await expect(badges).toHaveText(["1", "3", "1"], { timeout: 20_000 });
+  await expect.poll(async () => await tone("릴레이 프로젝트") === await tone("cosa")).toBe(true);
+  expect(errors).toEqual([]);
+  // 허락을 기다리는 에이전트까지 끝내야 시험 폴더를 지울 수 있다.
+  await api(`/api/v1/chats/${asking}/stop`, {});
+  await finished(page, asking);
+});
+
+test("스페이스는 첫 글자를 아바타로 보이고, 설정에서 이미지를 지정하거나 다시 첫 글자로 돌린다", async ({ page }) => {
+  await api("/api/v1/chats/spaces", { name: "cosa", workDir: null, workDirName: null, bots: [] });
+  await api("/api/v1/chats/spaces", { name: "릴레이 프로젝트", workDir: null, workDirName: null, bots: [] });
+  const { chat, errors } = await open(page);
+  const row = (name: string) => chat.locator(".chat-space", { hasText: name }), face = (name: string) => row(name).locator('.chat-bot-row [data-slot="avatar"]');
+  await expect(face("cosa")).toHaveText("C");
+  await expect(face("릴레이 프로젝트")).toHaveText("릴");
+  const dialog = page.locator(".planner-dialog.chat-space-dialog"), crop = page.locator(".bot-profile-dialog");
+  const edit = async () => { await row("cosa").locator(".chat-bot-row").hover(); await row("cosa").getByRole("button", { name: "cosa 스페이스 설정" }).click(); await expect(dialog).toBeVisible(); };
+  await edit();
+  await shot(page, "space-face-letter");
+  await dialog.locator('input[type="file"]').setInputFiles(path.resolve("src/web/public/icons/providers/openai.png"));
+  await crop.getByRole("button", { name: "적용" }).click();
+  await expect(dialog.locator('[data-slot="avatar-image"]')).toBeVisible();
+  await shot(page, "space-face-picked");
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(face("cosa").locator("img")).toBeVisible();
+  await expect(face("릴레이 프로젝트").locator("img")).toHaveCount(0);
+  await shot(page, "space-face-saved");
+  await page.reload();
+  await expect(face("cosa").locator("img")).toBeVisible();
+
+  // 툴팁이 떠 있어도 Esc 한 번에 창이 닫힌다.
+  await edit();
+  const close = dialog.getByRole("button", { name: "닫기" }), hint = page.getByRole("tooltip");
+  await expect(async () => { await page.mouse.move(5, 5); await close.hover(); await expect(hint).toHaveText("닫기", { timeout: 1_000 }); }).toPass();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0, { timeout: 2_000 });
+
+  await edit();
+  await dialog.getByRole("button", { name: "첫 글자로 표시" }).click();
+  await crop.getByRole("button", { name: "첫 글자로 표시" }).click();
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(face("cosa").locator("img")).toHaveCount(0);
+  await expect(face("cosa")).toHaveText("C");
+  expect(errors).toEqual([]);
+});
+
 test("채팅 파일 트리의 클릭·범위·개별 선택과 여러 파일 첨부, 더블클릭 열기", async ({ page }) => {
   const root = path.join(env.dir, "작업 자료"), docs = path.join(root, "문서");
   mkdirSync(docs, { recursive: true });

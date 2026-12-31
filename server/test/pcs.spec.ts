@@ -105,6 +105,14 @@ describe("PC 파일 중계", () => {
     expect((await reading).body).toEqual(targets);
     await t.post(url, {}).expect(404);
 
+    const picture = poll(5, "files,chat");
+    const looking = start(t.get(`/api/v1/pcs/${device}/chats/spaces/spc_1/image`));
+    const wanted = (await picture).body.job as { id: string };
+    expect(wanted).toMatchObject({ method: "GET", path: "/api/v1/chats/spaces/spc_1/image" });
+    await reply(wanted.id, 200, { "content-type": "application/json" }, "{}").expect(204);
+    expect((await looking).status).toBe(200);
+    await t.post(`/api/v1/pcs/${device}/chats/spaces/spc_1/image`, {}).expect(404);
+
     const next = poll(5, "files,chat");
     const first = { spaceId: "spc_1", target: { adapterId: "native", targetId: targets.bots[0]!.id }, text: "안녕", attachments: [] };
     const sending = start(t.post(`/api/v1/pcs/${device}/chats`, first));

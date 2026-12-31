@@ -9,12 +9,14 @@ import { browserMode } from "../../lib/browser-mode";
 import { ChatError, useChat, type ChatThread } from "../../lib/chat";
 import { threadsOf, useSpaces } from "../../lib/chat-spaces";
 import { canSwitch } from "../../lib/chat-route";
-import { canConfigureBots, useNativeBots } from "../../lib/native-bots";
+import { canConfigureBots, useNativeBots, type ProfileDraft } from "../../lib/native-bots";
 import { useSoleHost } from "../../lib/sole-host";
-import { agoOf, AskingMark, useBotDialog } from "./chat-bots";
+import { workState } from "../../lib/chat-status";
+import { agoOf, ThreadMark, useBotDialog, WorkBadges } from "./chat-bots";
 import { useChatOrder, type ChatDrag } from "./chat-sections";
 import type { SidebarMenu } from "./chat-sidebar-menu";
 import { BotProfile } from "./bot-profile";
+import { SpaceAvatar, SpaceImageEditor } from "./space-avatar";
 import { FolderPickerDialog } from "./folder-picker";
 import { sizable } from "../desktop/panel-size";
 
@@ -36,20 +38,19 @@ export function SpaceSection({ activeThread, activeSpace, menu }: { activeThread
 }
 
 function SpaceGroup({ space, threads, open, activeThread, drafting, drag, menu }: { space: ChatSpace; threads: ChatThread[]; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag; menu: SidebarMenu }) {
-  const working = threads.some((thread) => thread.state === "working"), asking = threads.some((thread) => thread.asking);
+  const working = threads.some((thread) => workState(thread) === "working");
   const folder = workDirText(space);
   return <Collapsible asChild open={open} onOpenChange={() => useSpaces.getState().toggle(space.id)}>
-    <li className="chat-bot chat-space" data-space={space.id}>
+    <li className="chat-bot chat-space" data-space={space.id} data-working={working || undefined}>
       <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row} {...menu({ space, open })}>
         <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
           data-tooltip={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
-          <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
-          <span className="chat-bot-name">{space.name}</span>
-          {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
+          <SpaceAvatar space={space} />
+          <span className="chat-bot-main"><span className="chat-bot-name">{space.name}</span><WorkBadges threads={threads} /></span>
           {space.workDirIssue && <span className="chat-bot-tag" data-tone="warn" data-tooltip={space.workDirIssue.message}>폴더 확인</span>}
           <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
         </CollapsibleTrigger>
-        <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${space.name} 스페이스 설정`} data-tooltip="스페이스 설정: 이름·작업 디렉토리" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
+        <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${space.name} 스페이스 설정`} data-tooltip="스페이스 설정" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
         <button type="button" className="chat-icon-button chat-new" aria-label={`${space.name} 스페이스에서 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().openSpace(space.id)}>
           <SquarePen aria-hidden="true" />
         </button>
@@ -60,9 +61,8 @@ function SpaceGroup({ space, threads, open, activeThread, drafting, drag, menu }
             <button type="button" className="chat-thread" {...menu({ thread })} aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
               onClick={() => useChat.getState().select(thread.id)} data-tooltip={`${thread.preview || thread.title}\n${thread.targetName}`}>
               <span className="chat-thread-title">{thread.title}</span>
-              {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
-                : thread.asking ? <AskingMark />
-                : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
+              <ThreadMark thread={thread} />
+              {thread.state === "idle" && <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>}
             </button>
           </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
         </ul>
@@ -85,7 +85,7 @@ export function SpaceDialogs() {
   </>;
 }
 
-/** 새 스페이스와 스페이스 설정. 이름과 작업 디렉토리만 정한다(봇은 배치 창에서). */
+/** 새 스페이스와 스페이스 설정. 이미지와 이름, 작업 디렉토리를 정한다(봇은 배치 창에서). */
 function SpaceForm({ target, onClose }: { target: { mode: "create"; stay?: boolean } | { mode: "edit"; id: string } | null; onClose: () => void }) {
   // 닫히는 동안에도 내용이 남아 있게 마지막 것을 들고 있는다.
   const last = useRef(target);
@@ -109,6 +109,7 @@ function SpaceFormBody({ target, onClose }: { target: { mode: "create"; stay?: b
   const hidden = Boolean(space?.workDir?.startsWith("relay-device://"));
   const [folder, setFolder] = useState(hidden ? "" : space?.workDir ?? "");
   const [cleared, setCleared] = useState(false);
+  const [image, setImage] = useState<ProfileDraft>();
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +125,7 @@ function SpaceFormBody({ target, onClose }: { target: { mode: "create"; stay?: b
     setError(null);
     try {
       if (!editing) {
-        const made = await useSpaces.getState().create({ id: `spc_${crypto.randomUUID()}`, name: title, workDir: path || null, workDirName: null, bots: [] });
+        const made = await useSpaces.getState().create({ id: `spc_${crypto.randomUUID()}`, name: title, workDir: path || null, workDirName: null, bots: [], ...(image?.data ? { image: image.data } : {}) });
         onClose();
         // 만든 스페이스에서 바로 시작한다. 배치한 봇이 아직 없으니 배치 창부터 연다.
         if (!target.stay) useChat.getState().openSpace(made.id);
@@ -132,7 +133,7 @@ function SpaceFormBody({ target, onClose }: { target: { mode: "create"; stay?: b
         return;
       }
       if (!space) { onClose(); return; }
-      const patch = { ...(title !== space.name ? { name: title } : {}), ...(kept ? {} : (path || null) !== (hidden ? undefined : space.workDir) ? { workDir: path || null } : {}) };
+      const patch = { ...(title !== space.name ? { name: title } : {}), ...(kept ? {} : (path || null) !== (hidden ? undefined : space.workDir) ? { workDir: path || null } : {}), ...(image ? { image: image.data } : {}) };
       if (Object.keys(patch).length) await useSpaces.getState().update(space.id, { ...patch, expectedVersion: space.version });
       onClose();
     } catch (reason) {
@@ -148,6 +149,8 @@ function SpaceFormBody({ target, onClose }: { target: { mode: "create"; stay?: b
       <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
     </div>
     <div className="chat-space-form planner-prop-card">
+      <span className="cal-form-label chat-space-face-label">이미지<small>선택</small></span>
+      <SpaceImageEditor space={space} name={name.trim()} value={image} onChange={setImage} disabled={busy} />
       <label className="cal-form-label" htmlFor="chat-space-name">이름</label>
       <input id="chat-space-name" className="chat-space-input" value={name} autoFocus maxLength={MAX_SPACE_NAME} placeholder="예: 웹 개편" required onChange={(event) => setName(event.target.value)} />
       <label className="cal-form-label" htmlFor="chat-space-folder">작업 디렉토리<small>선택</small></label>
@@ -280,7 +283,7 @@ function SpaceMove({ threadId, onClose }: { threadId: string | null; onClose: ()
           <p id="chat-space-move-note" className="chat-space-hint">{thread ? `「${thread.title}」을 옮길 곳을 고르세요. ` : ""}옮기면 다음 질문은 그 스페이스의 작업 디렉토리에서 새 세션으로 시작합니다. 채팅의 봇이 그 스페이스에 없으면 함께 배치합니다.</p>
           <ul className="chat-space-botlist" role="radiogroup" aria-label="옮길 곳">
             {items.map((space) => <li key={space.id}><button type="button" role="radio" aria-checked={space.id === here} className="chat-agent-row" data-space={space.id} disabled={busy} onClick={() => void move(space.id)}>
-              <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
+              <SpaceAvatar space={space} />
               <span className="chat-agent-text"><strong>{space.name}</strong><small>{[workDirText(space) ? space.workDirName ?? workDirText(space) : "봇 기본 위치", `봇 ${space.bots.length}개`].join(" · ")}</small></span>
               <Check className="chat-agent-check" aria-hidden="true" />
             </button></li>)}

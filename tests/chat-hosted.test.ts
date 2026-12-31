@@ -141,6 +141,17 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect(last(fourth).text).toContain("[add-dir:] ");
     expect(last(fourth).text).toContain("[note:no]");
 
+    // 이미지는 화면이 자른 PNG를 받아 작은 WebP로 줄여 저장소에 둔다.
+    const icon = readFileSync(path.join(import.meta.dir, "../src/web/public/icons/providers/openai.png"));
+    const pictured = (await pc.call<ChatSpaceResponse>(`/api/v1/chats/spaces/${space.id}`, { image: icon.toString("base64") })).space;
+    const image = await pc.call<{ version: string; data: string }>(`/api/v1/chats/spaces/${space.id}/image`);
+    expect(image.version).toBe(pictured.image!);
+    const info = await new Bun.Image(Buffer.from(image.data, "base64")).metadata();
+    expect(info.format).toBe("webp");
+    expect(Math.max(info.width, info.height)).toBeLessThanOrEqual(256);
+    expect((await pc.raw(`/api/v1/chats/spaces/${space.id}`, { image: Buffer.from("<svg/>").toString("base64") })).status).toBe(400);
+    expect((await pc.call<ChatSpaceResponse>(`/api/v1/chats/spaces/${space.id}`, { image: null })).space.image).toBeUndefined();
+
     // 미분류로 빼고, 스페이스를 지운다.
     expect((await pc.call<ChatDetailResponse>(`/api/v1/chats/${id}/space`, { spaceId: null })).thread.spaceId ?? null).toBeNull();
     expect(await pc.call(`/api/v1/chats/spaces/${space.id}/delete`, {})).toMatchObject({ deleted: true, moved: 0 });

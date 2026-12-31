@@ -12,10 +12,10 @@ import { contextText, graphCommand, graphReference, type ContextResult } from ".
  *  - 경로: 두 점이 어떤 메모를 거쳐 이어지는지. */
 
 export type GraphTool = "insight" | "context" | "path";
-export const TOOLS: Array<{ id: GraphTool; label: string; icon: LucideIcon; hint: string; key: string }> = [
-  { id: "insight", label: "발견", icon: Lightbulb, hint: "중심 메모·다리 메모·주제 사이의 틈·제안 연결", key: "I" },
-  { id: "context", label: "에이전트 맥락", icon: Sparkles, hint: "AI 에이전트에 건넬 관련 메모 묶음을 고르고 복사", key: "C" },
-  { id: "path", label: "경로", icon: Route, hint: "두 점이 어떤 메모를 거쳐 이어지는지", key: "P" },
+export const TOOLS: Array<{ id: GraphTool; label: string; icon: LucideIcon; key: string }> = [
+  { id: "insight", label: "발견", icon: Lightbulb, key: "I" },
+  { id: "context", label: "에이전트 맥락", icon: Sparkles, key: "C" },
+  { id: "path", label: "경로", icon: Route, key: "P" },
 ];
 export const BUDGETS = [2000, 4000, 8000, 12000] as const;
 const budgetLabel = (value: number) => (value >= 10000 ? `${value / 10000}만` : `${value / 1000}천`);
@@ -25,14 +25,14 @@ export function ToolRail({ tool, onTool, replaying, onReplay, badge }: {
   tool: GraphTool | null; onTool: (tool: GraphTool | null) => void; replaying: boolean; onReplay: () => void; badge: number;
 }) {
   return <nav className="graph-rail" aria-label="그래프 도구">
-    {TOOLS.map(({ id, label, icon: Icon, hint, key }) => <button key={id} type="button" className="graph-rail-button" data-tool={id} aria-pressed={tool === id}
-      aria-label={label} data-tooltip={`${label} (${key}): ${hint}`} onClick={() => onTool(tool === id ? null : id)}>
+    {TOOLS.map(({ id, label, icon: Icon, key }) => <button key={id} type="button" className="graph-rail-button" data-tool={id} aria-pressed={tool === id}
+      aria-label={label} data-tooltip={`${label} (${key})`} onClick={() => onTool(tool === id ? null : id)}>
       <Icon aria-hidden="true" />
       {id === "insight" && badge > 0 && tool !== "insight" && <span className="graph-rail-badge" aria-hidden="true">{badge > 9 ? "9+" : badge}</span>}
     </button>)}
     <span className="graph-rail-sep" aria-hidden="true" />
     <button type="button" className="graph-rail-button" data-tool="replay" aria-pressed={replaying} aria-label="시간 흐름 재생"
-      data-tooltip="시간 흐름 재생 (R): 만든 순서대로 메모가 하나씩 나타납니다" onClick={onReplay} disabled={replaying}>
+      data-tooltip="시간 흐름 재생 (R)" onClick={onReplay} disabled={replaying}>
       <History aria-hidden="true" />
     </button>
   </nav>;
@@ -42,7 +42,7 @@ function Panel({ tool, title, hint, onClose, children, footer }: { tool: GraphTo
   return <aside className="graph-panel material-chrome" data-tool={tool} aria-label={title}>
     <header className="graph-panel-head">
       <div><h3>{title}</h3><p>{hint}</p></div>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label={`${title} 닫기`} onClick={onClose}><X aria-hidden="true" /></Button>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`${title} 닫기`} title="닫기" onClick={onClose}><X aria-hidden="true" /></Button>
     </header>
     <div className="graph-panel-body">{children}</div>
     {footer && <footer className="graph-panel-foot">{footer}</footer>}
@@ -239,7 +239,7 @@ export function ContextPanel({ graph, colorOf, onPick, onSpot, onClose, active, 
         const node = graph.byId.get(id);
         return <span key={id} className="graph-seed" onPointerEnter={() => onSpot([id])} onPointerLeave={() => onSpot(null)}>
           <Dot node={node} colorOf={colorOf} /><button type="button" className="graph-seed-label" onClick={() => onPick(id)}>{node?.label ?? id}</button>
-          <button type="button" className="graph-seed-remove" aria-label={`${node?.label ?? id} 빼기`} onClick={() => onSeeds(seeds.filter((seed) => seed !== id))}><X aria-hidden="true" /></button>
+          <button type="button" className="graph-seed-remove" aria-label={`${node?.label ?? id} 빼기`} data-tooltip="빼기" onClick={() => onSeeds(seeds.filter((seed) => seed !== id))}><X aria-hidden="true" /></button>
         </span>;
       })}
       {canAdd && <button type="button" className="graph-seed-add" onClick={() => onSeeds([...seeds, active.id])}><Plus aria-hidden="true" />‘{active.label}’ 중심에 더하기</button>}
@@ -299,7 +299,7 @@ export function PathPanel({ graph, colorOf, onPick, onSpot, onClose, from, to, p
         data-tooltip="누른 뒤 그래프에서 점을 고릅니다">
         {node ? <><Dot node={node} colorOf={colorOf} /><span>{node.label}</span></> : <span className="graph-path-slot-empty">{picking === which ? "그래프에서 점을 누르세요" : "점 고르기"}</span>}
       </button>
-      {node && <button type="button" className="graph-seed-remove" aria-label={`${name} 지우기`} onClick={() => onClear(which)}><X aria-hidden="true" /></button>}
+      {node && <button type="button" className="graph-seed-remove" aria-label={`${name} 지우기`} data-tooltip="지우기" onClick={() => onClear(which)}><X aria-hidden="true" /></button>}
     </div>;
   };
   return <Panel tool="path" title="경로" hint="두 점이 어떤 메모를 거쳐 이어지는지 가장 가까운 길을 찾습니다. 링크처럼 강한 관계일수록 가깝습니다." onClose={onClose}>

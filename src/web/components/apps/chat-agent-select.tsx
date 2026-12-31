@@ -262,7 +262,7 @@ export function RouteStrip({ threadId, route, waiting, missing, botName, onClose
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      <button type="button" className="chat-icon-button" aria-label="선택 취소" data-tooltip={route.changing ? "선택 취소: 쓰던 봇에게 보냅니다" : "선택 취소: 쓰던 에이전트에게 보냅니다"} onClick={() => { closing.current = true; useRoute.getState().reset(threadId); onClose(); }}><X aria-hidden="true" /></button>
+      <button type="button" className="chat-icon-button" aria-label="선택 취소" data-tooltip="선택 취소" onClick={() => { closing.current = true; useRoute.getState().reset(threadId); onClose(); }}><X aria-hidden="true" /></button>
     </div>
     {missing.length > 0 && <p className="chat-route-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{NATIVE_BOT_ENGINE_LABELS[route.target.engine]}에는 없는 명령입니다: {missing.map((name) => `/${name}`).join(", ")}. 그대로 보내면 글자로만 전해집니다.</span></p>}
   </div>;

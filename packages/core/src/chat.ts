@@ -215,6 +215,8 @@ export type ChatThread = {
   effort?: NativeBotEffort;
   /** 봇이 화면에서 허락받기를 기다리고 있다. */
   asking?: boolean;
+  /** 마지막 답을 사람이 멈췄고 아직 이어 말하지 않았다(state는 idle이다). */
+  stopped?: boolean;
   /** 에이전트를 바꿔 이어 쓸 수 있는 채팅에만 있는 값(저장소가 PostgreSQL일 때). routingVersion이 없으면 화면은 전환을 열지 않는다. */
   routingVersion?: number;
   /** 보낼 때마다 오르는 버전. 다른 화면이 먼저 보냈는지 이 값으로 가린다. */

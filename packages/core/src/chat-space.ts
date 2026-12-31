@@ -12,6 +12,8 @@ import type { NativeBotEffort, NativeBotEngine } from "./native-bot.js";
 export const MAX_SPACE_NAME = 60;
 export const MAX_SPACE_BOTS = 40;
 export const MAX_SPACES = 200;
+/** 화면이 정사각형으로 잘라 보내는 이미지의 최대 길이(base64). 실행 PC가 작은 WebP로 줄여 저장소에 넘긴다. */
+export const MAX_SPACE_IMAGE = 2 * 1024 * 1024;
 
 /** 스페이스에 배치한 봇 하나. missing은 지워졌거나 실행 PC에 없는 봇이다(배치는 남아 있지만 보낼 수 없다). */
 export type ChatSpaceBot = { botId: string; name: string; description: string; engine: NativeBotEngine; enabled: boolean; missing?: boolean };
@@ -34,6 +36,8 @@ export type ChatSpace = {
   bots: ChatSpaceBot[];
   /** 이 스페이스에 있는 채팅 수. */
   chats: number;
+  /** 지정한 이미지의 버전. 없으면 이름의 첫 글자를 보인다. 그림은 `/chats/spaces/<ID>/image`로 읽는다. */
+  image?: string;
   createdAt: number;
   updatedAt: number;
 };
@@ -41,12 +45,13 @@ export type ChatSpace = {
 /** supported가 false면 이 저장소(SQLite)는 스페이스를 두지 않는다. 화면은 미분류만 보인다. */
 export type ChatSpacesResponse = { schemaVersion: 1; revision: number; items: ChatSpace[]; supported?: boolean };
 export type ChatSpaceResponse = { schemaVersion: 1; revision: number; space: ChatSpace };
+export type ChatSpaceImage = { schemaVersion: 1; version: string; /** WebP(base64) */ data: string };
 export type ChatSpaceDeleted = { schemaVersion: 1; revision: number; deleted: boolean; moved: number };
 
 /** id는 응답을 잃고 다시 보내도 스페이스가 둘 생기지 않게 보내는 쪽이 정한다(없으면 저장소가 만든다). */
-export type ChatSpaceInput = { id?: string; name: string; workDir: string | null; workDirName: string | null; bots: string[] };
-/** 준 항목만 바꾼다. workDir에 null을 주면 작업 디렉토리를 푼다. expectedVersion을 주면 그 사이 다른 곳에서 바뀌었을 때 거절한다. */
-export type ChatSpacePatch = { name?: string; workDir?: string | null; workDirName?: string | null; bots?: string[]; expectedVersion?: number };
+export type ChatSpaceInput = { id?: string; name: string; workDir: string | null; workDirName: string | null; bots: string[]; image?: string | null };
+/** 준 항목만 바꾼다. workDir에 null을 주면 작업 디렉토리를 풀고, image에 null을 주면 이미지를 지운다. expectedVersion을 주면 그 사이 다른 곳에서 바뀌었을 때 거절한다. */
+export type ChatSpacePatch = { name?: string; workDir?: string | null; workDirName?: string | null; bots?: string[]; image?: string | null; expectedVersion?: number };
 /** 채팅을 스페이스로 옮기거나(spaceId) 스페이스에서 뺀다(null). */
 export type ChatSpaceMove = { spaceId: string | null };
 
@@ -101,6 +106,11 @@ function workDirNameOf(value: unknown): string | null {
   if (typeof value !== "string" || Array.from(value).length > 260 || LINE_CONTROL.test(value) || /[\\/]/.test(value)) invalid("workDirName: 폴더 이름이어야 합니다.");
   return value as string;
 }
+function imageOf(value: unknown): string | null {
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || value.length > MAX_SPACE_IMAGE || !/^[a-zA-Z0-9+/]+={0,2}$/.test(value)) invalid("image: 이미지를 읽을 수 없습니다.");
+  return value as string;
+}
 function botsOf(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > MAX_SPACE_BOTS) invalid(`bots: 봇은 ${MAX_SPACE_BOTS}개까지 배치할 수 있습니다.`);
@@ -115,23 +125,24 @@ export function spaceFolderName(folder: string): string {
 
 export function parseChatSpaceInput(value: unknown): ChatSpaceInput {
   const body = record(value);
-  only(body, ["id", "name", "workDir", "workDirName", "bots"]);
+  only(body, ["id", "name", "workDir", "workDirName", "bots", "image"]);
   const workDir = workDirOf(body.workDir);
-  return { ...(body.id === undefined || body.id === null ? {} : { id: id(body.id, "id") }), name: nameOf(body.name), workDir, workDirName: workDir ? workDirNameOf(body.workDirName) : null, bots: botsOf(body.bots) };
+  return { ...(body.id === undefined || body.id === null ? {} : { id: id(body.id, "id") }), name: nameOf(body.name), workDir, workDirName: workDir ? workDirNameOf(body.workDirName) : null, bots: botsOf(body.bots), ...(body.image === undefined ? {} : { image: imageOf(body.image) }) };
 }
 
 export function parseChatSpacePatch(value: unknown): ChatSpacePatch {
   const body = record(value);
-  only(body, ["name", "workDir", "workDirName", "bots", "expectedVersion"]);
+  only(body, ["name", "workDir", "workDirName", "bots", "image", "expectedVersion"]);
   const patch: ChatSpacePatch = {};
   if (body.name !== undefined) patch.name = nameOf(body.name);
   if (body.workDir !== undefined) { patch.workDir = workDirOf(body.workDir); patch.workDirName = patch.workDir ? workDirNameOf(body.workDirName) : null; }
   if (body.bots !== undefined) patch.bots = botsOf(body.bots);
+  if (body.image !== undefined) patch.image = imageOf(body.image);
   if (body.expectedVersion !== undefined) {
     if (typeof body.expectedVersion !== "number" || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) invalid("expectedVersion: 0 이상의 정수여야 합니다.");
     patch.expectedVersion = body.expectedVersion as number;
   }
-  if (patch.name === undefined && patch.workDir === undefined && patch.bots === undefined) invalid("바꿀 내용이 없습니다.");
+  if (patch.name === undefined && patch.workDir === undefined && patch.bots === undefined && patch.image === undefined) invalid("바꿀 내용이 없습니다.");
   return patch;
 }
 

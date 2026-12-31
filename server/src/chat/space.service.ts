@@ -2,16 +2,18 @@ import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   CHAT_ROUTING_VERSION, DEVICE_PATH, MAX_SPACES, RelayError, isDeviceRef, spaceStale, targetUnsupported, turnBusy,
-  type ChatDetailResponse, type ChatSpaceDeleted, type ChatSpaceInput, type ChatSpaceMove, type ChatSpacePatch, type ChatSpaceResponse, type ChatSpacesResponse, type ChatTargetsResponse,
+  type ChatDetailResponse, type ChatSpaceDeleted, type ChatSpaceImage, type ChatSpaceInput, type ChatSpaceMove, type ChatSpacePatch, type ChatSpaceResponse, type ChatSpacesResponse, type ChatTargetsResponse,
 } from "@relay/core";
 import { CONFIG } from "../app.tokens.js";
 import type { AuthContext } from "../common/decorators.js";
 import type { ServerConfig } from "../config.js";
 import { DB, lockUser, schema, type Db } from "../db/database.js";
-import { botTargetsOf, bump, liveTurn, lockThread, newId, notFound, oneThread, placedIn, revisionOf, spaceBrief, spaceOf, spaceViews, switchable, type SpaceRow } from "./chat.repository.js";
+import { botTargetsOf, bump, liveTurn, lockThread, newId, notFound, oneThread, placedIn, revisionOf, spaceBrief, spaceImageVersion, spaceOf, spaceViews, switchable, type SpaceRow } from "./chat.repository.js";
 import { ChatService } from "./chat.service.js";
 
 const { chatRooms, chatSpaceBots, chatSpaces, chatThreads, nativeBots } = schema;
+/** 실행 PC가 줄인 WebP의 최대 크기. 목록을 읽을 때마다 함께 읽히는 값이라 작게 둔다. */
+const MAX_IMAGE_BYTES = 256 * 1024;
 const oneSpace = (userId: string, id: string) => and(eq(chatSpaces.userId, userId), eq(chatSpaces.id, id));
 
 /**
@@ -42,9 +44,10 @@ export class SpaceService {
       const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(chatSpaces).where(eq(chatSpaces.userId, userId)) as [{ n: number }];
       if (n >= MAX_SPACES) throw new RelayError("INVALID_ARGUMENT", `스페이스는 ${MAX_SPACES}개까지 만들 수 있습니다.`);
       this.checkWorkDir(input.workDir, deviceId);
+      this.checkImage(input.image);
       await this.checkBots(tx, userId, input.bots);
       const at = new Date();
-      await tx.insert(chatSpaces).values({ userId, id, name: input.name, executionDeviceId: deviceId, workDir: input.workDir, workDirName: input.workDir ? input.workDirName : null, createdAt: at, updatedAt: at });
+      await tx.insert(chatSpaces).values({ userId, id, name: input.name, executionDeviceId: deviceId, workDir: input.workDir, workDirName: input.workDir ? input.workDirName : null, image: input.image ?? null, createdAt: at, updatedAt: at });
       await this.place(tx, userId, id, input.bots);
       await bump(tx, userId);
       return this.view(tx, (await spaceOf(tx, userId, id))!);
@@ -56,6 +59,7 @@ export class SpaceService {
       const space = await this.locked(tx, userId, id);
       if (patch.expectedVersion !== undefined && patch.expectedVersion !== space.version) throw spaceStale(space.version);
       if (patch.workDir !== undefined) this.checkWorkDir(patch.workDir, space.executionDeviceId);
+      this.checkImage(patch.image);
       if (patch.bots) {
         // 이미 배치한 봇은 지워졌더라도 그대로 둘 수 있다. 새로 넣는 봇만 있는 봇인지 본다.
         const placed = await placedIn(tx, userId, id);
@@ -65,6 +69,7 @@ export class SpaceService {
       await tx.update(chatSpaces).set({
         ...(patch.name === undefined ? {} : { name: patch.name }),
         ...(patch.workDir === undefined ? {} : { workDir: patch.workDir, workDirName: patch.workDir ? patch.workDirName ?? null : null }),
+        ...(patch.image === undefined ? {} : { image: patch.image }),
         version: space.version + 1, updatedAt: new Date(),
       }).where(oneSpace(userId, id));
       await bump(tx, userId);
@@ -81,6 +86,12 @@ export class SpaceService {
       await tx.delete(chatSpaces).where(oneSpace(userId, id));
       return { schemaVersion: 1 as const, revision: await bump(tx, userId), deleted: true, moved: moved.filter((row) => !row.roomId).length };
     });
+  }
+
+  async image(userId: string, id: string): Promise<ChatSpaceImage> {
+    const space = await spaceOf(this.db, userId, id);
+    if (!space?.image) throw notFound("스페이스 이미지");
+    return { schemaVersion: 1, version: spaceImageVersion(space.image), data: space.image };
   }
 
   /** 이 스페이스에서 새 채팅을 열 때 고를 수 있는 봇. */
@@ -132,6 +143,13 @@ export class SpaceService {
   private checkWorkDir(workDir: string | null, deviceId: string) {
     if (!workDir) return;
     if (workDir.startsWith(DEVICE_PATH) ? !isDeviceRef(workDir, deviceId) : !this.config.local) throw new RelayError("INVALID_ARGUMENT", "workDir: 이 스페이스의 PC에서 고른 폴더여야 합니다.");
+  }
+
+  /** 실행 PC가 다시 만든 WebP만 둔다. 화면이 보낸 파일을 그대로 두지 않는다. */
+  private checkImage(image: string | null | undefined) {
+    if (!image) return;
+    const bytes = Buffer.from(image, "base64");
+    if (bytes.length > MAX_IMAGE_BYTES || bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WEBP") throw new RelayError("INVALID_ARGUMENT", "image: 이미지를 읽을 수 없습니다. 다른 파일을 골라 주세요.");
   }
 
   private async checkBots(tx: Db, userId: string, botIds: readonly string[]) {

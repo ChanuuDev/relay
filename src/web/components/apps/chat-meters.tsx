@@ -128,7 +128,7 @@ export function ComposerMore({ bot, model, effort, onEffort, context, onFormat }
   const [open, setOpen] = useState(false);
   const formatting = useRef(false);
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger asChild><button type="button" className="chat-more" aria-label="도구 더 보기" data-tooltip="도구 더 보기: 서식과 설정" onMouseDown={(event) => event.preventDefault()}><Ellipsis aria-hidden="true" /></button></Popover.Trigger>
+    <Popover.Trigger asChild><button type="button" className="chat-more" aria-label="도구 더 보기" data-tooltip="도구 더 보기" onMouseDown={(event) => event.preventDefault()}><Ellipsis aria-hidden="true" /></button></Popover.Trigger>
     <Popover.Portal>
       <Popover.Content {...sizable("chat-more")} className="chat-meter chat-more-card material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="도구 더 보기"
         onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => { if (formatting.current) event.preventDefault(); formatting.current = false; }}>

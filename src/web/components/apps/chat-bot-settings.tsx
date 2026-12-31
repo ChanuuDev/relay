@@ -131,7 +131,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
         {bot && (bot.running > 0 ? <span className="botset-running"><i aria-hidden="true" />답하는 중</span> :
           <span className="botset-off">{!bot.enabled ? "꺼짐" : broken ? "사용 불가" : "대기 중"}</span>)}
       </div></div>
-      {pane ? bot && onChat && <Button type="button" variant="outline" size={desktop ? "sm" : "xs"} className="botset-chat" disabled={!bot.enabled || broken} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} onClick={() => onChat(bot)}><MessagesSquare aria-hidden="true" />채팅</Button>
+      {pane ? bot && onChat && <Button type="button" variant="outline" size={desktop ? "icon-sm" : "icon-xs"} className="botset-chat" aria-label="채팅" disabled={!bot.enabled || broken} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} onClick={() => onChat(bot)}><MessagesSquare aria-hidden="true" /></Button>
         : <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>}
     </div>
     {editing && <div className={desktop ? "planner-segment bots-tabs" : "botset-tabs"} role="tablist" aria-label="봇 설정" onKeyDown={(event) => {

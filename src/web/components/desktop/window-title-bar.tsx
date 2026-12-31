@@ -37,7 +37,7 @@ export function WindowTitleBar({ id, title, icons, compact, children, right }: {
         {compact}
         <div className="titlebar-icons" id={`${id}-title-icons`}>{icons}</div>
         {popout || !canPopOut(id) ? null : <Button type="button" variant="ghost" size="icon-sm" id={`${id}-popout`} className="window-popout" aria-label="새 창으로 열기"
-          title="새 창으로 열기: 다른 모니터로 옮길 수 있는 별도 창으로 엽니다" onClick={() => popOut(id)}><SquareArrowOutUpRight aria-hidden="true" /></Button>}
+          title="새 창으로 열기" onClick={() => popOut(id)}><SquareArrowOutUpRight aria-hidden="true" /></Button>}
         {popout ? null : <WindowControls id={id} />}
       </div>
     </div>

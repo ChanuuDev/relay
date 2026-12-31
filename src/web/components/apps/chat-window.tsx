@@ -33,7 +33,8 @@ import { usePresence } from "../../lib/presence";
 import { canSwitch, useRoute } from "../../lib/chat-route";
 import { EngineMark, SCOPE_LABELS } from "./chat-agent-select";
 import { withParticle } from "../../lib/format";
-import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useListedBots } from "./chat-bots";
+import { workState } from "../../lib/chat-status";
+import { agoOf, BotMark, openBotSettings, ThreadMark, useBotDialog, useListedBots, WorkBadges } from "./chat-bots";
 import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-composer";
 import { SubagentBar, SubagentLink } from "./chat-subagents";
@@ -300,8 +301,8 @@ function ChatSidebar() {
           <button type="button" className="chat-thread" {...menu.events({ thread })} aria-current={view.kind === "thread" && thread.id === view.id ? "true" : undefined}
             data-tooltip={thread.targetName + "\n" + (thread.preview || thread.title)} onClick={() => useChat.getState().select(thread.id)}>
             <span className="chat-thread-title">{thread.title || thread.targetName}</span>
-            {thread.asking ? <AskingMark /> : thread.state !== "idle" ? <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중" : "실패"} />
-              : <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>}
+            <ThreadMark thread={thread} />
+            {thread.state === "idle" && <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>}
           </button>
         </li>)}
         {!recent.length && <li className="chat-threads-empty">아직 대화가 없습니다</li>}
@@ -317,22 +318,23 @@ function ChatSidebar() {
 
 function BotGroup({ group, open, activeThread, drafting, drag, menu }: { group: ChatGroup; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag; menu: SidebarMenu }) {
   const { bot, threads, missing } = group;
-  const working = threads.some((thread) => thread.state === "working");
-  const asking = threads.some((thread) => thread.asking);
+  const working = threads.some((thread) => workState(thread) === "working");
   const relayBot = bot.adapterId === NATIVE_ADAPTER && !missing;
   return <Collapsible asChild open={open} onOpenChange={() => useChat.getState().toggle(bot.id)}>
-    <li className="chat-bot" data-missing={missing ? "" : undefined} data-status={bot.status}>
+    <li className="chat-bot" data-missing={missing ? "" : undefined} data-status={bot.status} data-working={working || undefined}>
       <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row} {...menu({ group, open })}>
         <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
           data-tooltip={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
           <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
-          <span className="chat-bot-name">{bot.name}{bot.deviceName && <small className="chat-device" data-tooltip={bot.deviceName}>{bot.deviceName}</small>}</span>
-          {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
+          <span className="chat-bot-main">
+            <span className="chat-bot-name">{bot.name}{bot.deviceName && <small className="chat-device" data-tooltip={bot.deviceName}>{bot.deviceName}</small>}</span>
+            <WorkBadges threads={threads} />
+          </span>
           {bot.status === "paused" && <span className="chat-bot-tag">{relayBot ? "꺼짐" : "일시 중지"}</span>}
           {(missing || bot.status === "offline") && <span className="chat-dot" data-state="warn" role="img" aria-label="에이전트 연결 확인" data-tooltip={missing ? "봇을 찾을 수 없습니다" : `${bot.agent || bot.name} 실행 상태를 확인하세요`} />}
           <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
         </CollapsibleTrigger>
-        {relayBot && canConfigureBots && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
+        {relayBot && canConfigureBots && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} data-tooltip="봇 설정" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
         {!missing && <button type="button" className="chat-icon-button chat-new" aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().draft(bot)}>
           <SquarePen aria-hidden="true" />
         </button>}
@@ -343,9 +345,8 @@ function BotGroup({ group, open, activeThread, drafting, drag, menu }: { group: 
             <button type="button" className="chat-thread" {...menu({ thread })} aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
               onClick={() => useChat.getState().select(thread.id)} data-tooltip={thread.preview || thread.title}>
               <span className="chat-thread-title">{thread.title}</span>
-              {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
-                : thread.asking ? <AskingMark />
-                : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
+              <ThreadMark thread={thread} />
+              {thread.state === "idle" && <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>}
             </button>
           </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
         </ul>
@@ -490,7 +491,7 @@ function ChatHead({ thread, bot, draft, space, working, filesOpen, toggleFiles }
       <p className="chat-subtitle">{[space?.name, bot.name, bot.agent].filter(Boolean).join(" · ") || "봇을 골라 시작하세요"}</p>
     </div>
     {(thread || known || space) && <div className="chat-head-actions">
-      {known && <button type="button" className="chat-icon-button" aria-label="봇 설정" data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
+      {known && <button type="button" className="chat-icon-button" aria-label="봇 설정" data-tooltip="봇 설정" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
       {thread && <>
       {!browserMode && thread.adapterId === "orca" && Boolean(thread.externalRef?.chatId) && <button type="button" className="chat-icon-button" aria-label="Orca에서 열기" data-tooltip="Orca에서 이 채팅 열기"
         onClick={() => void useChat.getState().openInBot(thread.id)}><ExternalLink aria-hidden="true" /></button>}
@@ -928,7 +929,7 @@ function PinButton({ threadId, message, busy }: { threadId: string; message: Cha
   const pinned = Boolean(message.pinned), [posting, setPosting] = useState(false);
   const toggle = async () => { setPosting(true); try { await useChat.getState().pin(threadId, message.id, !pinned); } finally { setPosting(false); } };
   return <Button type="button" variant="ghost" size="icon-xs" className="chat-copy chat-pin" aria-pressed={pinned} disabled={busy || posting} aria-label={pinned ? "고정 풀기" : "꼭 넘길 말로 고정"}
-    title={busy ? "답이 끝난 뒤에 고정할 수 있습니다" : pinned ? "고정 풀기" : "고정: 에이전트를 바꿀 때 이 말을 꼭 넘깁니다"} onClick={() => void toggle()}><Pin aria-hidden="true" /></Button>;
+    title={busy ? "답이 끝난 뒤에 고정할 수 있습니다" : pinned ? "고정 풀기" : "꼭 넘길 말로 고정"} onClick={() => void toggle()}><Pin aria-hidden="true" /></Button>;
 }
 
 /** 사용량 한도 도달 시 자동 대기 상태와 계정 전환·다른 에이전트 인계 질의 카드. */

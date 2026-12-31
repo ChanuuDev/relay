@@ -1,8 +1,11 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { ShieldQuestion } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Pause, ShieldQuestion, TriangleAlert } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime } from "@relay/core";
-import { useChat, type ChatBot } from "../../lib/chat";
+import { useChat, type ChatBot, type ChatThread } from "../../lib/chat";
+import { countWork, WORK_LABELS, workState } from "../../lib/chat-status";
+import { MOTION, reduced } from "../../lib/motion";
 import { NATIVE_ADAPTER, nativeBotId, useNativeBots } from "../../lib/native-bots";
 export { BotProfile as BotMark } from "./bot-profile";
 import type { BotSettingsTarget } from "./chat-bot-settings";
@@ -46,6 +49,29 @@ export function useBotTrouble(owned: ReturnType<typeof useListedBots>["owned"], 
 /* 목록은 물음이 있는지만 안다. 허락인지 질문인지는 채팅을 열어야 보이므로 둘을 아우르는 말로 적는다. */
 export const ASKING_LABEL = "허락이나 답변을 기다리는 중";
 export const AskingMark = () => <span className="chat-asking" role="img" aria-label={ASKING_LABEL} data-tooltip={ASKING_LABEL}><ShieldQuestion aria-hidden="true" /></span>;
+
+const WORK_ICONS = { working: null, asking: ShieldQuestion, stopped: Pause, failed: TriangleAlert };
+
+/** 채팅 한 줄의 상태 표시. 알릴 것이 없으면 그리지 않는다. */
+export function ThreadMark({ thread }: { thread: ChatThread }) {
+  const state = workState(thread);
+  if (state === "asking") return <AskingMark />;
+  if (state === "working") return <span className="chat-dot" data-state="working" role="img" aria-label="생각 중..." />;
+  if (!state) return null;
+  const Icon = WORK_ICONS[state];
+  return <span className="chat-thread-mark" data-state={state} role="img" aria-label={WORK_LABELS[state]}><Icon aria-hidden="true" /></span>;
+}
+
+/** 스페이스나 봇의 채팅을 상태별로 센 배지. 하나도 없는 상태는 보이지 않고, 툴팁에서 어느 채팅인지 알려 준다. */
+export function WorkBadges({ threads }: { threads: readonly ChatThread[] }) {
+  const counts = countWork(threads), still = reduced(), away = still ? { opacity: 0 } : { opacity: 0, scale: .6 };
+  return <span className="chat-work" data-empty={counts.length ? undefined : ""}><AnimatePresence initial={false}>
+    {counts.map(({ state, count, label, hint }) => { const Icon = WORK_ICONS[state];
+      return <motion.span key={state} className="chat-work-badge" data-state={state} role="img" aria-label={label} data-tooltip={hint}
+        initial={away} animate={still ? { opacity: 1 } : { opacity: 1, scale: 1 }} exit={away} transition={{ duration: still ? 0 : MOTION.fast }}>
+        {Icon ? <><Icon aria-hidden="true" />{count}</> : `+${count}`}</motion.span>; })}
+  </AnimatePresence></span>;
+}
 
 /** 「3분 전」처럼 지금부터의 거리. */
 export const agoOf = (at: number) => relativeTime(new Date(at).toISOString());

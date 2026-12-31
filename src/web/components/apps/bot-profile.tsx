@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
 import { Bot, Camera } from "lucide-react";
 import { NATIVE_BOT_ENGINE_PROVIDERS, type NativeBotEngine, type NativeBotView } from "@relay/core";
@@ -8,24 +8,21 @@ import { providerIcon } from "../../lib/planner";
 import { Button } from "../ui/button";
 import { sizable } from "../desktop/panel-size";
 
-function imageUrl(data: string, type: string) {
+export function imageUrl(data: string, type: string) {
   return URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type }));
 }
 
 // 같은 화면의 목록·대화·설정은 한 번만 읽는다. 마지막 표시가 사라지면 URL도 폐기한다.
 const visible = new Map<string, { users: number; url: Promise<string | null> }>();
-function useProfile(id: string | null | undefined, version: string | null | undefined, draft?: ProfileDraft) {
-  const generation = useNativeBots((state) => state.generation);
-  const key = draft ? draft.data : id && version ? generation + ":" + id + ":" + version : null;
+/** key가 같은 그림은 한 번만 읽어 함께 쓴다. key가 없으면 그림이 없는 것이다. */
+export function useImage(key: string | null | undefined, load: () => Promise<string | null>) {
+  const read = useRef(load);
+  read.current = load;
   const [loaded, setLoaded] = useState<{ key: string; url: string }>();
   useEffect(() => {
     setLoaded(undefined);
     if (!key) return;
-    const entry = visible.get(key) ?? { users: 0, url: (async () => {
-      if (draft?.data) return imageUrl(draft.data, "image/png");
-      const result = await request<{ version: string; data: string }>("/api/v1/bots/native/" + encodeURIComponent(id!) + "/profile", undefined, true);
-      return result.version === version ? imageUrl(result.data, "image/webp") : null;
-    })().catch(() => null) };
+    const entry = visible.get(key) ?? { users: 0, url: read.current().catch(() => null) };
     visible.set(key, entry);
     entry.users++;
     let alive = true;
@@ -37,8 +34,17 @@ function useProfile(id: string | null | undefined, version: string | null | unde
         void entry.url.then((url) => { if (url) URL.revokeObjectURL(url); });
       }
     };
-  }, [key, id, version, draft]);
+  }, [key]);
   return key && loaded?.key === key ? loaded.url : null;
+}
+
+function useProfile(id: string | null | undefined, version: string | null | undefined, draft?: ProfileDraft) {
+  const generation = useNativeBots((state) => state.generation);
+  return useImage(draft ? draft.data : id && version ? generation + ":" + id + ":" + version : null, async () => {
+    if (draft?.data) return imageUrl(draft.data, "image/png");
+    const result = await request<{ version: string; data: string }>("/api/v1/bots/native/" + encodeURIComponent(id!) + "/profile", undefined, true);
+    return result.version === version ? imageUrl(result.data, "image/webp") : null;
+  });
 }
 
 export function BotProfile({ id, engine, agent, size = 20, draft }: {
@@ -59,53 +65,62 @@ export function BotProfile({ id, engine, agent, size = 20, draft }: {
 
 const invalid = "이미지를 읽을 수 없어요. 다른 파일을 선택해 주세요.";
 type Crop = { image: ImageBitmap; base: string | null };
-type EditorProps = { bot?: NativeBotView; name: string; engine: NativeBotEngine; value?: ProfileDraft; onChange(value: ProfileDraft | undefined): void; size?: number; disabled?: boolean };
+type DraftProps = { value?: ProfileDraft; onChange(value: ProfileDraft | undefined): void; disabled?: boolean };
 
-export function ProfileEditor({ bot, name, engine, value, onChange, size = 96, disabled }: EditorProps) {
+export function ProfileEditor({ bot, name, engine, value, onChange, size = 96, disabled }: DraftProps & { bot?: NativeBotView; name: string; engine: NativeBotEngine; size?: number }) {
+  return <ImageEditor label={`${name || "새 봇"} 프로필 이미지 변경`} current={bot?.profile ?? null} owner={bot?.id} value={value} onChange={onChange} disabled={disabled}
+    preview={<BotProfile id={bot?.id} engine={engine} size={size} draft={value} />} fallback={<><BotProfile engine={engine} size={60} />{name || "새 봇"}</>}
+    words={{ tip: "프로필 이미지 변경", reset: "기본 아이콘", ask: "기본 아이콘으로 변경할까요?", confirm: "기본값으로 변경", latest: "최신 프로필 불러오기" }} />;
+}
+
+/** 그림을 골라 정사각형으로 맞추고, 지우면 기본 모습으로 돌린다. 봇과 스페이스가 함께 쓴다. current는 저장된 그림의 버전이다. */
+export function ImageEditor({ label, current, owner, value, onChange, disabled, preview, fallback, words, round }: DraftProps & {
+  label: string; current: string | null; owner?: string; preview: ReactNode; fallback: ReactNode; round?: boolean; words: { tip: string; reset: string; ask: string; confirm: string; latest: string };
+}) {
   const input = useRef<HTMLInputElement>(null);
   const sequence = useRef(0);
   const [crop, setCrop] = useState<Crop>();
   const [reset, setReset] = useState(false);
   const [error, setError] = useState("");
-  const hasImage = value ? !!value.data : !!bot?.profile;
-  const base = value ? value.base : bot?.profile ?? null;
-  useEffect(() => () => { sequence.current++; }, [bot?.id]);
+  const hasImage = value ? !!value.data : !!current;
+  const base = value ? value.base : current;
+  useEffect(() => () => { sequence.current++; }, [owner]);
   useEffect(() => () => crop?.image.close(), [crop]);
   async function choose(file: File) {
-    const current = ++sequence.current;
+    const turn = ++sequence.current;
     setError("");
     if (file.size > 5 * 1024 * 1024) { setError("5MB 이하의 이미지를 선택해 주세요."); return; }
     try {
       await checkFile(file);
       const image = await createImageBitmap(file);
-      if (current !== sequence.current) { image.close(); return; }
+      if (turn !== sequence.current) { image.close(); return; }
       if (image.width * image.height > MAX_PIXELS) { image.close(); throw new Error(); }
       setCrop({ image, base });
-    } catch { if (current === sequence.current) setError(invalid); }
+    } catch { if (turn === sequence.current) setError(invalid); }
   }
   const close = () => { setCrop(undefined); setReset(false); };
   return <div className="bot-profile-editor">
     <input hidden ref={input} type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled}
       onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void choose(file); }} />
-    <button type="button" className="bot-profile-pick" aria-label={`${name || "새 봇"} 프로필 이미지 변경`} disabled={disabled} onClick={() => input.current?.click()}>
-      <BotProfile id={bot?.id} engine={engine} size={size} draft={value} /><Camera aria-hidden="true" />
+    <button type="button" className="bot-profile-pick" data-round={round || undefined} aria-label={label} data-tooltip={words.tip} disabled={disabled} onClick={() => input.current?.click()}>
+      {preview}<Camera aria-hidden="true" />
     </button>
     <div className="bot-profile-actions">
       <button type="button" disabled={disabled} onClick={() => input.current?.click()}>{hasImage ? "이미지 변경" : "이미지 등록"}</button>
-      {hasImage && <button type="button" disabled={disabled} onClick={() => setReset(true)}>기본 아이콘</button>}
-      {value && base !== (bot?.profile ?? null) && <button type="button" onClick={() => onChange(undefined)}>최신 프로필 불러오기</button>}
+      {hasImage && <button type="button" disabled={disabled} onClick={() => setReset(true)}>{words.reset}</button>}
+      {value && base !== current && <button type="button" onClick={() => onChange(undefined)}>{words.latest}</button>}
       {error && <span role="alert">{error}</span>}
     </div>
     <Dialog.Root open={!!crop || reset} onOpenChange={(open) => { if (!open) close(); }}>
       <Dialog.Portal>
         <div className="confirm-overlay planner-overlay" aria-hidden="true" />
         <Dialog.Content {...sizable()} className="planner-dialog bot-profile-dialog material-menu" aria-describedby={undefined}>
-          <Dialog.Title>{crop ? "사진 맞추기" : "기본 아이콘으로 변경할까요?"}</Dialog.Title>
+          <Dialog.Title>{crop ? "사진 맞추기" : words.ask}</Dialog.Title>
           {crop ? <CropImage image={crop.image} onApply={(data) => { onChange({ base: crop.base, data }); close(); }} cancel={close} />
             : <>
-              <div className="bot-profile-default"><BotProfile engine={engine} size={60} />{name || "새 봇"}</div>
+              <div className="bot-profile-default">{fallback}</div>
               <footer><Button type="button" variant="outline" onClick={close}>취소</Button>
-                <Button type="button" onClick={() => { onChange(bot?.profile ? { base, data: null } : undefined); close(); }}>기본값으로 변경</Button></footer>
+                <Button type="button" onClick={() => { onChange(current ? { base, data: null } : undefined); close(); }}>{words.confirm}</Button></footer>
             </>}
         </Dialog.Content>
       </Dialog.Portal>

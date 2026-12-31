@@ -34,7 +34,7 @@ export function Today({ now, add }: { now: Date; add(): void }) {
       {ids.map((id) => {
         const task = tasks[id]!, done = task.status === "done";
         return <div key={id} className="mh-line" data-done={done || undefined}>
-          <button className="mh-check" role="checkbox" aria-checked={done} aria-label={taskLabel(task) + (done ? " 완료 취소" : " 완료로 표시")} onClick={() => {
+          <button className="mh-check" role="checkbox" aria-checked={done} aria-label={taskLabel(task) + (done ? " 완료 취소" : " 완료로 표시")} data-tooltip={done ? "완료 취소" : "완료로 표시"} onClick={() => {
             if (!done) setHeld({ ids, previous: { ...held.previous, [id]: task.status } });
             setTaskStatus(id, done ? held.previous[id] ?? "todo" : "done");
           }}><i>{done && <Check />}</i></button>

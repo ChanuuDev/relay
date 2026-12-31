@@ -318,8 +318,8 @@ export function BlueprintInboxView({
                   <Button type="button" variant="outline" size="xs" onClick={handleSaveAsNote}>
                     <FilePlus2 aria-hidden="true" />메모로 저장
                   </Button>
-                  <Button type="button" variant="outline" size="xs" onClick={() => void copy(selected.body)}>
-                    <Copy aria-hidden="true" />복사
+                  <Button type="button" variant="outline" size="icon-xs" aria-label="복사" title="복사" onClick={() => void copy(selected.body)}>
+                    <Copy aria-hidden="true" />
                   </Button>
                   <Button
                     type="button"
@@ -334,8 +334,9 @@ export function BlueprintInboxView({
                   <Button
                     type="button"
                     variant="outline"
-                    size="xs"
+                    size="icon-xs"
                     aria-label="수신함 메시지 삭제"
+                    title="삭제"
                     onClick={() => void deleteInboxMessage(selected.id)}
                   >
                     <Trash2 aria-hidden="true" />

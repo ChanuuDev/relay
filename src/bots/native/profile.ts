@@ -8,8 +8,8 @@ const folder = (root: string) => path.join(root, ".profiles");
 const file = (root: string, id: string) => path.join(folder(root), id + ".webp");
 const invalid = () => new RelayError("INVALID_ARGUMENT", "이미지를 읽을 수 없어요. 다른 파일을 선택해 주세요.");
 
-/** 브라우저가 정사각형으로 자른 PNG 한 장만 받는다. 메타데이터와 원본은 보관하지 않는다. */
-export async function decodeProfile(data: unknown) {
+/** 브라우저가 정사각형으로 자른 PNG 한 장만 받는다. 메타데이터와 원본은 보관하지 않는다. size를 주면 한 변을 그 크기까지 줄인다. */
+export async function decodeProfile(data: unknown, size?: number) {
   if (data === null) return null;
   if (typeof data !== "string" || data.length > 2 * 1024 * 1024 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(data)) throw invalid();
   try {
@@ -21,6 +21,7 @@ export async function decodeProfile(data: unknown) {
     for (let i = 8; i + 12 <= bytes.length; i += 12 + bytes.readUInt32BE(i)) {
       if (bytes.toString("ascii", i + 4, i + 8) === "acTL") throw invalid();
     }
+    if (size && info.width > size) image.resize(size, size);
     return await image.webp({ quality: 92 }).bytes();
   } catch { throw invalid(); }
 }

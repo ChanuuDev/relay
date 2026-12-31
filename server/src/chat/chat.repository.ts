@@ -39,11 +39,11 @@ export function pendingOf(turn: TurnRow, runId: string): ChatPendingTurn {
   return { turnId: turn.id, runId, requestId: turn.requestId, state: turn.state as ChatPendingTurn["state"], engine: nativeEngine(turn.targetEngine), ...(turn.botId ? { botId: turn.botId, botName: turn.botName } : {}) };
 }
 
-export function threadView(row: ThreadRow, extra: { pending?: ChatPendingTurn | null; asking?: boolean } = {}): ChatThread {
+export function threadView(row: ThreadRow, extra: { pending?: ChatPendingTurn | null; asking?: boolean; stopped?: boolean } = {}): ChatThread {
   return {
     id: row.id, adapterId: row.adapterId, targetId: row.targetId, targetName: row.targetName, agent: row.agent, title: row.title, state: row.state as ChatThread["state"], preview: row.preview,
     externalRef: row.externalRef, error: row.error, messageCount: row.messageCount, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(), lastMessageAt: row.lastMessageAt.getTime(),
-    ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort as NativeBotEffort } : {}), ...(extra.asking ? { asking: true } : {}),
+    ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort as NativeBotEffort } : {}), ...(extra.asking ? { asking: true } : {}), ...(extra.stopped && row.state === "idle" ? { stopped: true } : {}),
     ...(switchable(row) ? { routingVersion: CHAT_ROUTING_VERSION } : {}), routeVersion: row.routeVersion, activeEngine: nativeEngine(row.activeEngine), origin: row.origin as ChatOrigin,
     pendingTurn: extra.pending ?? null, deviceId: row.executionDeviceId, ...(row.spaceId ? { spaceId: row.spaceId } : {}),
   };
@@ -97,6 +97,13 @@ export async function liveTurn(db: Db, userId: string, threadId: string): Promis
   return row ?? null;
 }
 
+/** 마지막 차례를 사람이 멈춘 채팅. threadId를 주면 그 채팅만 본다. */
+export async function stoppedThreads(db: Db, userId: string, threadId?: string): Promise<Set<string>> {
+  const rows = await db.select({ id: chatTurns.threadId }).from(chatTurns).where(and(eq(chatTurns.userId, userId), eq(chatTurns.state, "stopped"), isNull(chatTurns.roomId), ...(threadId ? [eq(chatTurns.threadId, threadId)] : []),
+    sql`NOT EXISTS (SELECT 1 FROM chat_turns later WHERE later.user_id = ${chatTurns.userId} AND later.thread_id = ${chatTurns.threadId} AND later.created_at > ${chatTurns.createdAt})`));
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function dispatchOf(db: Db, userId: string, threadId: string, turnId: string): Promise<DispatchRow | null> {
   const [row] = await db.select().from(chatDispatch).where(and(eq(chatDispatch.userId, userId), eq(chatDispatch.threadId, threadId), eq(chatDispatch.turnId, turnId))).limit(1);
   return row ?? null;
@@ -147,6 +154,9 @@ export async function placedIn(db: Db, userId: string, spaceId: string): Promise
 /** 세션을 이어도 되는 자리인지 가르는 값. 스페이스와 그 작업 디렉토리가 같아야 같은 세션을 잇는다. 스페이스 밖의 채팅은 빈 값이다. */
 export const workScopeOf = (space: Pick<SpaceRow, "id" | "workDir"> | null): string => (space ? digestOf("space", space.id, space.workDir ?? "").slice(0, 32) : "");
 
+/** 화면이 이미지를 다시 읽을지 가리는 값. 이미지가 같으면 같다. */
+export const spaceImageVersion = (image: string): string => digestOf("space-image", image).slice(0, 24);
+
 export const spaceBrief = (row: SpaceRow): ChatSpaceBrief => ({ id: row.id, name: row.name, version: row.version, workDir: row.workDir, workDirName: row.workDirName });
 
 /** 스페이스들을 배치된 봇과 채팅 수까지 붙여 화면에 보일 꼴로 만든다. */
@@ -167,7 +177,7 @@ export async function spaceViews(db: Db, userId: string, rows: readonly SpaceRow
       const missing = !bot || Boolean(bot.deletedAt) || !(row.workDir ? on.has(`${row.executionDeviceId}\n${botId}`) : registered.has(botId));
       return { botId, name: bot?.name ?? "지워진 봇", description: bot?.description ?? "", engine: (bot?.engine ?? "claude") as NativeBotEngine, enabled: bot?.enabled ?? false, ...(missing ? { missing: true } : {}) };
     }),
-    chats: chats.get(row.id) ?? 0, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(),
+    chats: chats.get(row.id) ?? 0, ...(row.image ? { image: spaceImageVersion(row.image) } : {}), createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(),
   }));
 }
 

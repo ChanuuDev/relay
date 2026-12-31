@@ -97,7 +97,7 @@ export function FilterChips({ params, activeFilters }: { params: URLSearchParams
   if (!activeFilters.length) return null;
   return <div className="filter-chips material-chrome" role="group" aria-label="적용된 필터" ref={ref}>
     {activeFilters.map((key) => <Badge variant="secondary" key={key} data-chip={key}>{chipText(key, params.get(key))}
-      <button type="button" aria-label={`${key} 필터 해제`} onClick={() => {
+      <button type="button" aria-label={`${key} 필터 해제`} data-tooltip="필터 해제" onClick={() => {
         const next = new URLSearchParams(params); next.delete(key); next.delete("offset"); navigate(`/?${next}`);
       }}><X /></button></Badge>)}
     <Button type="button" variant="ghost" size="xs" onClick={() => navigate("/")}>전체 초기화</Button>

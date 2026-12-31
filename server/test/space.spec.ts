@@ -83,6 +83,21 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(cleared.body.space).toMatchObject({ workDir: null, workDirName: null, version: 3 });
   });
 
+  it("이미지는 목록에 버전만 싣고 따로 읽는다. 이름만 고치면 그대로이고, null을 주면 지운다", async () => {
+    const webp = (tail: string) => Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBP", "latin1"), Buffer.from(tail)]).toString("base64");
+    const space = await makeSpace(), path = `/api/v1/chats/spaces/${space.id}`;
+    expect(space).not.toHaveProperty("image");
+    expect((await pc.get(`${path}/image`)).status).toBe(404);
+    const first = (await pc.post(path, { image: webp("하나") })).body.space as ChatSpace;
+    expect(first).toMatchObject({ version: space.version + 1, image: expect.stringMatching(/^[a-f0-9]{24}$/) });
+    expect((await pc.get(`${path}/image`)).body).toEqual({ schemaVersion: 1, version: first.image, data: webp("하나") });
+    expect((await pc.post(path, { name: "새 이름" })).body.space.image).toBe(first.image);
+    expect((await pc.post(path, { image: webp("둘") })).body.space.image).not.toBe(first.image);
+    for (const image of [Buffer.from("<svg/>").toString("base64"), "그림", webp("x".repeat(300_000))]) expect((await pc.post(path, { image })).status).toBe(400);
+    expect((await pc.post(path, { image: null })).body.space).not.toHaveProperty("image");
+    expect((await makeSpace({ image: webp("셋") })).image).toBeTruthy();
+  });
+
   it("공용 저장소는 폴더 경로를 받지 않고, 없는 봇과 다른 PC의 참조도 받지 않는다", async () => {
     const plain = await pc.post("/api/v1/chats/spaces", { name: "경로", workDir: "C:\\work\\relay", workDirName: "relay", bots: [] });
     expect([plain.status, plain.body.error.code]).toEqual([400, "INVALID_ARGUMENT"]);
