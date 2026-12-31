@@ -16,6 +16,7 @@ import type { MenuEntry } from "../desktop/menu";
 import { andThen, FindBox, useItemMenu, type OpenMenu } from "./git-files";
 import { GitWait, roam } from "./git-repos";
 import { RemoteBar } from "./git-sync";
+import { sizable } from "../desktop/panel-size";
 
 /* 브랜치의 목록 둘. 이력의 왼쪽(휴대폰은 왼쪽 패널)에서는 고른 브랜치의 이력만 보고, 도구 줄의 브랜치 단추에서는 고른 브랜치로 옮긴다. 줄마다 할 수 있는 일은 같다. */
 
@@ -161,7 +162,7 @@ export function BranchMenu({ repo, status }: { repo: RepoRef; status: GitStatus 
   return <>
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>{chip}</Popover.Trigger>
-      <Popover.Portal><Popover.Content className="git-menu git-branch-menu material-menu" align="start" sideOffset={6} collisionPadding={12} aria-label="브랜치"
+      <Popover.Portal><Popover.Content {...sizable("git-branches")} className="git-menu git-branch-menu material-menu" align="start" sideOffset={6} collisionPadding={12} aria-label="브랜치"
         onInteractOutside={(event) => { if (inMenu(event.detail.originalEvent.target)) event.preventDefault(); }} onEscapeKeyDown={(event) => { if (document.querySelector(".desktop-menu:not([data-leaving])")) event.preventDefault(); }}>{choice}</Popover.Content></Popover.Portal>
     </Popover.Root>
     {menu.node}

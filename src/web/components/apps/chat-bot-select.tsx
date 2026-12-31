@@ -8,6 +8,7 @@ import { useChat } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
 import { BotProfile } from "./bot-profile";
 import { focusChecked, roam, useNarrow } from "./chat-agent-select";
+import { sizable } from "../desktop/panel-size";
 
 /* 스페이스의 채팅에서 다음 말을 받을 봇을 고른다. 고른 봇의 줄이 펼쳐져 프로바이더·모델·Effort를 이 채팅에서만 바꿀 수 있다.
    고르기만 해서는 아무것도 보내지 않는다. 넓은 화면에서는 입력창 위로 뜨고, 좁은 화면에서는 아래에서 올라오는 시트다. */
@@ -118,7 +119,7 @@ export function BotSelect(props: BotSelectProps) {
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>{trigger}</Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="chat-agent-menu chat-bot-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label={title} onOpenAutoFocus={focusChecked}
+      <Popover.Content {...sizable("chat-bot")} className="chat-agent-menu chat-bot-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label={title} onOpenAutoFocus={focusChecked}
         onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
         <div className="chat-agent-title"><strong>{title}</strong></div>
         {list}

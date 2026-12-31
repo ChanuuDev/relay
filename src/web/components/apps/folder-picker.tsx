@@ -6,6 +6,7 @@ import { peerPaths } from "../../../remote/paths";
 import { barePath, driveName, getJson, listUrl, peerPath, peerRef, useFiles, type Listing, type Places } from "../../lib/files";
 import { Button } from "../ui/button";
 import { favoritesOf, PLACE_ICONS } from "./files-tree";
+import { sizable } from "../desktop/panel-size";
 
 /** 원격 서버의 폴더(`remote:/…`)와 또 다른 PC의 폴더(`peer:…`)는 그 PC에서 도는 봇이 열 수 없으므로 고르지 않는다. */
 const onSamePc = (target: string, pc?: string) => (pc ? peerPath(target)?.device === pc : !/^(?:remote|peer):/i.test(target));
@@ -29,7 +30,7 @@ export function FolderPickerDialog({ open, title, pc, taken, onPick, onClose, on
     <Dialog.Portal>
       <Dialog.Overlay className="confirm-overlay planner-overlay planner-picker-overlay" />
       {/* 창이 열리면 목록에 초점을 두어 화살표로 바로 움직인다. 닫히면 부른 단추로 돌아간다. */}
-      <Dialog.Content className="folder-picker material-menu" aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".folder-picker-list")?.focus({ preventScroll: true }); }}
+      <Dialog.Content {...sizable("folder-picker")} className="folder-picker material-menu" aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".folder-picker-list")?.focus({ preventScroll: true }); }}
         onCloseAutoFocus={(event) => { event.preventDefault(); onCloseFocus(); }}>
         <FolderPicker title={title} pc={pc} taken={taken} onPick={(path) => { onPick(path); onClose(); }} />
       </Dialog.Content>

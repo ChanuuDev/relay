@@ -1317,7 +1317,7 @@ body[data-window-dragging] .browser-frame { pointer-events: none; }
 .format-mode button:hover { color: var(--foreground); }
 .format-mode button[aria-pressed="true"] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .06); }
 .format-popover { z-index: 90; padding: 6px; border-radius: 10px; color: var(--foreground); }
-.link-form { display: flex; align-items: center; gap: 6px; width: 320px; }
+.link-form { display: flex; align-items: center; gap: 6px; width: 320px; min-width: 100%; }
 .link-form [data-slot="input"] { flex: 1; min-width: 0; height: calc(1em + 13px); }
 .format-menu { min-width: 180px; padding: 4px; }
 /* 줄간격 목록: 30칸(110~400%)이라 열네 칸쯤에서 끊어 굴려 보고, 숫자 자리를 맞추며, 기본값에는 옅은 꼬리표를 단다 */
@@ -3094,6 +3094,38 @@ form.files-path { flex: 1; min-width: 0; }
 .planner-picker-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--glass-text-muted); }
 .planner-picker-check { width: 14px; height: 14px; color: var(--primary); }
 .planner-picker-empty { padding: 32px 16px; text-align: center; font-size: var(--fs-12); color: var(--glass-text-muted); }
+
+/* 끝을 끌어 키우는 다이얼로그·팝오버(components/desktop/panel-size.ts). 끌어서 자리를 정한 팝오버는 그 자리에 머문다. */
+[data-radix-popper-content-wrapper][data-placed] { transform: translate(var(--placed-x), var(--placed-y)) !important; }
+body[data-window-dragging] :is([data-sizable], [data-sizable] *) { transition: none; }
+/* 높이를 늘리면(data-grown) 본문이 늘어나고 발은 아래에 붙는다. 안에서 굴러가는 목록과 글 칸은 제 높이 제한 대신 늘어난 자리를 채운다. */
+.planner-dialog[data-grown] > :is(form, .planner-form) { flex: 1 0 auto; display: flex; flex-direction: column; }
+.planner-dialog[data-grown] > form > .planner-prop-card { flex: 1 0 auto; align-content: start; }
+.planner-dialog .planner-form { max-width: none; }
+.planner-dialog[data-grown] .planner-section-card { flex: 1 0 auto; display: flex; flex-direction: column; }
+.planner-dialog[data-grown] .planner-section-block:has(> .planner-memo) { flex: 1 0 auto; }
+.planner-dialog[data-grown] .planner-section-block > .planner-memo { flex: 1 1 0; max-height: none; }
+.cal-dialog[data-grown] .cal-title-input { flex: none; }
+.cal-dialog[data-grown] .cal-form { grid-template-rows: repeat(4, auto) minmax(112px, 1fr); }
+.cal-dialog[data-grown] .cal-form:has(> .cal-error) { grid-template-rows: repeat(5, auto) minmax(112px, 1fr); }
+.cal-dialog[data-grown] .cal-form > .planner-memo { align-self: stretch; height: 0; min-height: 100%; max-height: none; }
+.planner-dialog[data-grown] .chat-space-placing > .chat-space-botlist { flex: 1 1 0; min-height: 0; max-height: none; }
+.planner-dialog[data-grown] > form > .msgr-form { flex: 1 1 0; min-height: 0; max-height: none; }
+.planner-dialog[data-grown] .msgr-form-stack:has(> .msgr-textarea) { grid-template-rows: auto auto 1fr; }
+.planner-dialog[data-grown] .msgr-form-stack > .msgr-textarea { align-self: stretch; }
+.planner-dialog.iv-modal[data-grown] > :is(.iv-scroll, textarea) { flex: 1 0 auto; }
+.planner-picker[data-grown] > .agenda-links { flex: 1 1 auto; }
+.properties-dialog[data-grown] > .properties-actions { margin-top: auto; }
+.confirm-dialog[data-grown] > .confirm-description { flex: 1 0 auto; }
+.chat-handoff[data-grown] .chat-handoff-card:has(> .chat-handoff-excerpt) { flex: 1 0 auto; display: flex; flex-direction: column; }
+.chat-handoff[data-grown] .chat-handoff-excerpt { flex: 1 1 0; min-height: 120px; max-height: none; }
+.chat-agent-menu[data-grown] > :has(> .chat-bot-foot) { flex: 1 0 auto; display: flex; flex-direction: column; }
+.chat-agent-menu[data-grown] .chat-bot-foot, .chat-rename[data-grown] > .chat-rename-actions { margin-top: auto; }
+.chat-chip-popover[data-grown] { display: flex; flex-direction: column; }
+.chat-chip-popover[data-grown] > .chat-attach-panel { flex: 1 1 0; min-height: 0; max-height: none; }
+:is(.git-ask, .git-menu.git-ai)[data-grown], .git-ask[data-grown] > form { display: flex; flex-direction: column; }
+.git-ask[data-grown] > form, :is(.git-ask, .git-ai)[data-grown] .git-ask-body { flex: 1 0 auto; }
+:is(.git-ask, .git-ai)[data-grown] .git-ask-body > .git-message[data-slot="textarea"] { flex: 1 0 auto; max-height: none; }
 .planner-switch { position: relative; display: inline-flex; width: 38px; height: 22px; cursor: pointer; }
 .planner-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .planner-switch span { width: 100%; height: 100%; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 18%, transparent); box-shadow: inset 0 0 0 1px var(--glass-control-border); transition: background-color .18s ease-out; }
@@ -5343,12 +5375,14 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .chat-rename > strong { font-size: var(--fs-13); font-weight: 600; }
 .chat-rename-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-.planner-dialog.chat-space-dialog { width: min(520px, calc(100vw - 32px)); }
+/* 글자를 키우면 창도 함께 넓어져 작업 디렉토리의 경로가 잘리지 않는다. */
+.planner-dialog.chat-space-dialog { width: min(calc(680px * var(--font-scale)), calc(100vw - 32px)); }
+.planner-dialog.msgr-dialog { width: min(520px, calc(100vw - 32px)); }
 .chat-space-dialog form { display: flex; flex-direction: column; }
 .chat-space-form { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); align-items: start; gap: 12px 14px; margin: 4px 18px 16px; padding: 16px; font-size: var(--fs-13); }
 .chat-space-form > .cal-form-label { display: flex; flex-direction: column; gap: 1px; padding-top: 8px; }
 .chat-space-form > .cal-form-label small { font-size: var(--fs-10); font-weight: 400; opacity: .8; }
-.chat-space-placing { display: flex; flex-direction: column; gap: 10px; }
+.chat-space-placing { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
 .chat-space-input { width: 100%; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--glass-control-border); border-radius: 9px; background: var(--background); color: var(--foreground); font: inherit; font-size: var(--fs-13); }
 .dark .chat-space-input { background: rgba(255, 255, 255, .06); }
 .chat-space-folder-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }

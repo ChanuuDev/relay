@@ -36,6 +36,7 @@ import { ChatJump, ReplyVia, RoomReply, type ReplyActions } from "./chat-window"
 import { roomAgents, RoomAgentBar, RoomAgentLink } from "./chat-subagents";
 import { RoomRulesDialog } from "./messenger-rules";
 import { RoomSchedulesDialog } from "./messenger-schedules";
+import { sizable } from "../desktop/panel-size";
 
 /* Messenger: 매니저 봇과 참여 봇이 한 방에서 안건을 처리한다. 왼쪽에 대화방 목록, 오른쪽에 고른 방의 안건·대화·입력창.
    봇의 답은 채팅과 같은 구성 요소로 그린다(진행 과정·허락과 질문·본문). 수신자는 선택·호명·같은 주제의 대화 상대·대기 중인 봇 순으로 정한다. */
@@ -328,7 +329,7 @@ function RoomBar({ room, agendas, current, compact, plans, rules, topic, onView,
     <Popover.Root open={listing} onOpenChange={setListing}>
       <Popover.Trigger asChild><button type="button" className="msgr-bar-button" aria-label={`주제 목록: 열림 ${open.length}개, 끝남 ${done.length}개`} data-tooltip="주제 목록"><History aria-hidden="true" /><span>주제 {agendas.length}</span><ChevronDown aria-hidden="true" /></button></Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="chat-agent-menu msgr-agenda-menu material-menu" side="bottom" align="end" sideOffset={8} collisionPadding={12} aria-label="주제 목록">
+        <Popover.Content {...sizable("room-agendas")} className="chat-agent-menu msgr-agenda-menu material-menu" side="bottom" align="end" sideOffset={8} collisionPadding={12} aria-label="주제 목록">
           <div className="chat-agent-title"><strong>주제</strong><span>열림 {open.length} · 끝남 {done.length}</span></div>
           {agendas.length ? <ul className="msgr-agenda-list">
             {[...open].reverse().concat([...done].reverse()).map((agenda) => <li key={agenda.id} data-state={agenda.state} data-current={agenda.id === current?.id || undefined}>
@@ -383,7 +384,7 @@ function AgendaCloseDialog({ roomId, agenda, next, onClose }: { roomId: string; 
   return <Dialog.Root open={Boolean(agenda)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby="msgr-close-note">
+      <Dialog.Content {...sizable("room-agenda-close")} className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby="msgr-close-note">
         <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <div className="planner-dialog-head">
             <span className="chat-space-mark" aria-hidden="true"><CircleCheckBig /></span>
@@ -425,7 +426,7 @@ function AgendaOpenDialog({ roomId, open, onOpened, onClose }: { roomId: string;
   return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("room-agenda-open")} className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby={undefined}>
         <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <div className="planner-dialog-head">
             <span className="chat-space-mark" aria-hidden="true"><CircleDot /></span>
@@ -490,7 +491,7 @@ function PollLine({ room, id, agendaId, poll, latest }: { room: ChatRoom; id: st
     {pending && <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-        <Dialog.Content className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby={undefined}>
+        <Dialog.Content {...sizable("room-poll")} className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby={undefined}>
           <form onSubmit={(event) => { event.preventDefault(); void answer(); }}>
             <div className="planner-dialog-head">
               <span className="chat-space-mark" aria-hidden="true"><MessageCircleQuestion /></span>
@@ -815,7 +816,7 @@ function RoomComposer({ room, detail, agenda, failed, children }: { room: ChatRo
             {receivers.length === 1 ? <BotProfile id={receivers[0]!.botId} engine={receivers[0]!.engine} size={17} /> : <Users aria-hidden="true" className="chat-bot-pick-icon" />}<span>{label}</span><ChevronDown aria-hidden="true" />
           </button></Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content className="chat-agent-menu chat-bot-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="이 말을 받을 봇" onCloseAutoFocus={(event) => { event.preventDefault(); focusArea(); }}>
+            <Popover.Content {...sizable("room-bots")} className="chat-agent-menu chat-bot-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="이 말을 받을 봇" onCloseAutoFocus={(event) => { event.preventDefault(); focusArea(); }}>
               <div className="chat-agent-title"><strong>이 말을 받을 봇</strong><span>최대 {MAX_ROOM_TARGETS}</span></div>
               <div className="chat-agent-list" role="group" aria-label="방의 봇">
                 {room.bots.map((bot) => { const on = chosen.includes(bot.botId), usable = canReceive(bot);
@@ -856,7 +857,7 @@ function RoomDialogs() {
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
       {/* 위에 스페이스 창을 띄운 동안에는 그 창을 누른 것을 바깥을 누른 것으로 보지 않는다. */}
-      <Dialog.Content className="planner-dialog chat-space-dialog msgr-dialog msgr-room-dialog material-menu" aria-describedby={undefined} onPointerDownOutside={(event) => { if (useSpaces.getState().dialog) event.preventDefault(); }}
+      <Dialog.Content {...sizable("room-form")} className="planner-dialog chat-space-dialog msgr-dialog msgr-room-dialog material-menu" aria-describedby={undefined} onPointerDownOutside={(event) => { if (useSpaces.getState().dialog) event.preventDefault(); }}
         onEscapeKeyDown={(event) => { if (useSpaces.getState().dialog) event.preventDefault(); }}>
         {shown && <RoomForm key={shown.mode === "settings" ? shown.id : "create"} target={shown} onClose={close} />}
       </Dialog.Content>

@@ -6,6 +6,7 @@ import { ImageIcon, Minus, Plus, X } from "lucide-react";
 import { copyImage, downloadPicture, pictureName } from "../../lib/chat-lightbox";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { Button } from "../ui/button";
+import { sizable } from "../desktop/panel-size";
 
 export type ImageTarget = { image: HTMLImageElement; left: number; top: number };
 
@@ -68,7 +69,7 @@ export function NoteImageProperties({ image, close }: { image: HTMLImageElement 
   return <Dialog.Root open={!!image} onOpenChange={(open) => { if (!open) close(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="confirm-overlay" />
-      <Dialog.Content className="properties-dialog material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("image-properties")} className="properties-dialog material-menu" aria-describedby={undefined}>
         <div className="properties-head">
           <ImageIcon aria-hidden="true" className="files-icon properties-icon" data-tone="image" />
           <Dialog.Title className="properties-title">이미지 속성</Dialog.Title>

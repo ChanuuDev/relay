@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { AlertDialog } from "radix-ui";
 import { Trash2 } from "lucide-react";
 import { Button } from "../ui/button";
+import { sizable } from "./panel-size";
 
 /** 되돌릴 수 없는 일을 하기 전에 묻는 유리 경고창. 처음 초점은 `취소`에 가고, Esc·바깥 클릭은 취소다.
  *  onClose는 어느 쪽으로 닫히든 불리고, 확인이면 그 앞에 onConfirm이 불린다.
@@ -13,7 +14,7 @@ export function ConfirmDialog({ open, title, description, cancelLabel = "취소"
   return <AlertDialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <AlertDialog.Portal>
       <AlertDialog.Overlay className="confirm-overlay" onPointerDown={onClose} />
-      <AlertDialog.Content className="confirm-dialog material-menu" onCloseAutoFocus={(event) => { event.preventDefault(); onCloseFocus(); }}>
+      <AlertDialog.Content {...sizable()} className="confirm-dialog material-menu" onCloseAutoFocus={(event) => { event.preventDefault(); onCloseFocus(); }}>
         <span className="confirm-icon" aria-hidden="true">{icon ?? <Trash2 />}</span>
         <AlertDialog.Title className="confirm-title">{title}</AlertDialog.Title>
         <AlertDialog.Description asChild><div className="confirm-description">{description}</div></AlertDialog.Description>

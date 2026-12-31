@@ -16,6 +16,7 @@ import { useChatOrder, type ChatDrag } from "./chat-sections";
 import type { SidebarMenu } from "./chat-sidebar-menu";
 import { BotProfile } from "./bot-profile";
 import { FolderPickerDialog } from "./folder-picker";
+import { sizable } from "../desktop/panel-size";
 
 /* 스페이스: 채팅을 묶는 자리. 왼쪽 목록의 스페이스 묶음, 그리고 새 스페이스·봇 배치·채팅 옮기기 창. */
 
@@ -93,7 +94,7 @@ function SpaceForm({ target, onClose }: { target: { mode: "create"; stay?: boole
   return <Dialog.Root open={Boolean(target)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog chat-space-dialog material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("space-form")} className="planner-dialog chat-space-dialog material-menu" aria-describedby={undefined}>
         {shown && <SpaceFormBody key={shown.mode === "edit" ? shown.id : "create"} target={shown} onClose={onClose} />}
       </Dialog.Content>
     </Dialog.Portal>
@@ -184,7 +185,7 @@ function SpaceBots({ spaceId, onClose }: { spaceId: string | null; onClose: () =
   return <Dialog.Root open={Boolean(spaceId)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog chat-space-dialog material-menu" aria-describedby="chat-space-bots-note">
+      <Dialog.Content {...sizable("space-bots")} className="planner-dialog chat-space-dialog material-menu" aria-describedby="chat-space-bots-note">
         {shown && <SpaceBotsBody key={shown} spaceId={shown} onClose={onClose} />}
       </Dialog.Content>
     </Dialog.Portal>
@@ -269,7 +270,7 @@ function SpaceMove({ threadId, onClose }: { threadId: string | null; onClose: ()
   return <Dialog.Root open={Boolean(threadId)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog chat-space-dialog material-menu" aria-describedby="chat-space-move-note">
+      <Dialog.Content {...sizable("space-move")} className="planner-dialog chat-space-dialog material-menu" aria-describedby="chat-space-move-note">
         <div className="planner-dialog-head">
           <span className="chat-space-mark" aria-hidden="true"><FolderInput /></span>
           <Dialog.Title className="properties-title">채팅 옮기기</Dialog.Title>

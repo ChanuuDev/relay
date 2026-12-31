@@ -16,6 +16,7 @@ import { useDesktop } from "../../lib/desktop-store";
 import { Floating, useMobileApp } from "../../mobile/slots";
 import { cn } from "../../lib/utils";
 import { AgendaField } from "./agenda-links";
+import { sizable } from "../desktop/panel-size";
 
 const ALL_SELECT = "__all__";
 
@@ -139,7 +140,7 @@ export function PickerDialog({ open, title, placeholder, onClose, children, quer
   return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-picker-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-picker material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("planner-picker")} className="planner-picker material-menu" aria-describedby={undefined}>
         <div className="planner-picker-head">
           <Dialog.Title className="properties-title">{title}</Dialog.Title>
           <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
@@ -356,7 +357,7 @@ export function TaskDialog({ id, copy, onClose }: { id: string | null; copy: (va
   return <Dialog.Root open={Boolean(id && task)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("task")} className="planner-dialog material-menu" aria-describedby={undefined}>
         <div className="planner-dialog-head">
           {task && <StatusDot status={task.status} />}
           <Dialog.Title className="properties-title">Task</Dialog.Title>

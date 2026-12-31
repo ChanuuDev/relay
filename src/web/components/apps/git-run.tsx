@@ -13,6 +13,7 @@ import { collapseHeight, enter, exit, expandHeight } from "../../lib/motion";
 import { usePcOf } from "../../lib/pcs";
 import { usePresence } from "../../lib/presence";
 import { Button } from "../ui/button";
+import { sizable } from "../desktop/panel-size";
 
 /* 저장소를 바꾸는 일의 진행과 결과. 도는 동안과 실패했을 때는 창 아래의 카드가, 지난 일은 실행 기록이 보인다. 잘 끝난 일은 알림 한 줄로 족하다. */
 
@@ -161,7 +162,7 @@ export function GitRunHistory({ repo, runs }: { repo: string; runs: readonly Git
   const [open, setOpen] = useState(false);
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild><Button type="button" variant="ghost" size="icon-sm" className="git-runs-open" aria-label="실행 기록" title={open ? undefined : "실행 기록"}><ScrollText aria-hidden="true" /></Button></Popover.Trigger>
-    <Popover.Portal><Popover.Content className="git-menu material-menu" align="end" sideOffset={6} collisionPadding={12} aria-label="실행 기록">
+    <Popover.Portal><Popover.Content {...sizable("git-runs")} className="git-menu material-menu" align="end" sideOffset={6} collisionPadding={12} aria-label="실행 기록">
       <p className="git-runs-about">{barePath(repo)}에서 한 일입니다. Relay를 켜 둔 동안만 남습니다.</p>
       <GitRunList repo={repo} runs={runs} onRestore={() => setOpen(false)} />
     </Popover.Content></Popover.Portal>

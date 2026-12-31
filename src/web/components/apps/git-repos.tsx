@@ -13,6 +13,7 @@ import { closePanel, openPanel } from "../../mobile/nav";
 import { PanelSlot, useMobileApp } from "../../mobile/slots";
 import { Button } from "../ui/button";
 import { FolderPickerDialog } from "./folder-picker";
+import { sizable } from "../desktop/panel-size";
 
 /* 볼 저장소를 고르는 화면과, 저장소를 열지 못했을 때의 안내. */
 
@@ -121,7 +122,7 @@ export function RepoPicker() {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>{chip}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="git-menu material-menu" align="start" sideOffset={6} collisionPadding={12} aria-label="저장소 고르기">
+        <Popover.Content {...sizable("git-repos")} className="git-menu material-menu" align="start" sideOffset={6} collisionPadding={12} aria-label="저장소 고르기">
           <Places onPick={(picked) => { setOpen(false); useGit.getState().choose(picked); }} />
           {ways.map(({ id, label, browse }) => <button key={id} type="button" className="git-menu-foot" onClick={() => { setOpen(false); browse(); }}><FolderOpen aria-hidden="true" />{label}…</button>)}
         </Popover.Content>

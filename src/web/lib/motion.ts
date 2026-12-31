@@ -186,6 +186,11 @@ export function snapTo(from: { x: number; y: number }, to: { x: number; y: numbe
   gsap.to(proxy, { x: to.x, y: to.y, duration: dur("fast"), ease: EASE.enter, onUpdate: () => onStep(proxy.x, proxy.y) });
 }
 
+/** 끌어서 키운 창(components/desktop/panel-size.ts)을 기본 크기로 되돌린다. 크기는 min-width·min-height가 정하고, 끝나면 onDone이 치운다. */
+export function settleSize(el: HTMLElement, from: { w: number; h: number }, to: { w: number; h: number }, onDone: () => void) {
+  return gsap.fromTo(el, { minWidth: from.w, minHeight: from.h }, { minWidth: to.w, minHeight: to.h, duration: dur("base"), ease: EASE.move, onComplete: onDone });
+}
+
 // ── 목록 재정렬(§3-B2, §3-C3) ─────────────────────────────
 
 const ROW = "[data-flip-id]";

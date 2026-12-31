@@ -11,6 +11,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { OptionSelect as BotSelect } from "../ui/select";
+import { sizable } from "../desktop/panel-size";
 export { BotSelect };
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
@@ -74,7 +75,7 @@ function SettingsModal({ target, onClose, ...events }: { target: BotSettingsTarg
   return <Dialog.Root open={Boolean(target)} onOpenChange={(next) => { if (!next) leave(onClose); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog botset material-menu" aria-describedby={undefined} onOpenAutoFocus={(event) => { if (target?.mode === "edit") event.preventDefault(); }}>
+      <Dialog.Content {...sizable("bot-settings")} className="planner-dialog botset material-menu" aria-describedby={undefined} onOpenAutoFocus={(event) => { if (target?.mode === "edit") event.preventDefault(); }}>
         {target && <BotSettings key={generation + ":" + (target.mode === "edit" ? target.id : "create")} target={target} onClose={onClose} {...events} />}
       </Dialog.Content>
     </Dialog.Portal>

@@ -15,6 +15,7 @@ import { Button } from "../ui/button";
 import { OptionSelect } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { Route, whyNot } from "./git-sync";
+import { sizable } from "../desktop/panel-size";
 
 type Props = { repo: string; status: GitStatus; old?: boolean; field?: boolean };
 type Draft = { message: string; selection: string };
@@ -165,7 +166,7 @@ export function GitAi({ repo, status, old, field = false }: Props) {
     {field && <span className="git-message-progress" role="status" aria-hidden={writing !== repo} aria-label="커밋 메시지 생성 중"><LoaderCircle className="git-spin" aria-hidden="true" /></span>}
     {mobile && !field ? <PanelSlot side="top">{trigger}</PanelSlot> : trigger}
     <Popover.Portal>
-      <Popover.Content className="git-menu git-ai material-menu" aria-label="Git AI 도구" side={field ? "top" : "bottom"} align={field ? "center" : "end"} sideOffset={6} collisionPadding={12}>
+      <Popover.Content {...sizable("git-ai")} className="git-menu git-ai material-menu" aria-label="Git AI 도구" side={field ? "top" : "bottom"} align={field ? "center" : "end"} sideOffset={6} collisionPadding={12}>
         <header><h2 className="git-ask-title"><Sparkles aria-hidden="true" />Git AI 도구</h2>
           <Popover.Close asChild><Button type="button" size="icon-sm" variant="ghost" aria-label="닫기"><X /></Button></Popover.Close></header>
         <div className="git-ask-body">

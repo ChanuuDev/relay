@@ -48,6 +48,7 @@ import { CopyMessage, UserBubble } from "./chat-text";
 import { attachHere, tellHere } from "../../mobile/bridge/to-chat";
 import { ChatInfo, ChatList, ChatStart } from "../../mobile/screens/chat";
 import { useMobileApp } from "../../mobile/slots";
+import { sizable } from "../desktop/panel-size";
 
 // 원격 서버와 PC를 거치는 화면(브라우저 모드)은 조금 천천히 묻는다.
 const LIST_POLL_MS = browserMode ? 4_000 : 3_000;
@@ -526,7 +527,7 @@ function SwitchLine({ item, reply }: { item: ChatSwitch; reply?: ChatMessage }) 
     <span className="chat-switch-body"><EngineMark engine={item.from} size={15} /><span>{from}</span><ArrowRight aria-hidden="true" /><EngineMark engine={item.to} size={15} /><b>{to}</b>
       {handoff && <Popover.Root>
         <Popover.Trigger asChild><button type="button" className="chat-switch-more">전달 내역</button></Popover.Trigger>
-        <Popover.Portal><Popover.Content className="chat-meter chat-switch-note material-menu" side="bottom" align="center" sideOffset={8} collisionPadding={12} aria-label="전달 내역">
+        <Popover.Portal><Popover.Content {...sizable("chat-switch-note")} className="chat-meter chat-switch-note material-menu" side="bottom" align="center" sideOffset={8} collisionPadding={12} aria-label="전달 내역">
           <strong>{handoff.included ? `앞 대화의 말 ${handoff.included}개를 넘겼습니다` : "앞 대화를 넘기지 않았습니다"}</strong>
           <dl><dt>범위</dt><dd>{SCOPE_LABELS[handoff.mode]}</dd>{handoff.included > 0 && <><dt>분량</dt><dd>{handoff.chars.toLocaleString("ko-KR")}자</dd></>}{left && <><dt>넘기지 않은 것</dt><dd>{left}</dd></>}</dl>
           <small>넘긴 글 자체는 저장하지 않고 수만 남깁니다.</small>

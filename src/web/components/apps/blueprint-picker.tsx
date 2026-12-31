@@ -5,6 +5,7 @@ import { shortBlueprintRefs, STATUS_LABELS, type Blueprint, type Session, type S
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { labelOf, pathOf, previewOf, type Folder, type Items, type Note } from "../../lib/notes";
+import { sizable } from "../desktop/panel-size";
 
 export type BlueprintPickerRequest =
   | { kind: "must" | "context" | "sessions"; targetNodeId: string; targetPort: "must" | "context" | "sessions" }
@@ -155,7 +156,7 @@ export function BlueprintPickerDialog({
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <Dialog.Portal>
         <div className="confirm-overlay planner-picker-overlay" aria-hidden="true" />
-        <Dialog.Content className="bp-picker-dialog material-menu" aria-describedby={undefined}>
+        <Dialog.Content {...sizable("blueprint-picker")} className="bp-picker-dialog material-menu" aria-describedby={undefined}>
           <div className="bp-picker-head">
             <div className="bp-picker-titles">
               <Dialog.Title className="properties-title">{title}</Dialog.Title>

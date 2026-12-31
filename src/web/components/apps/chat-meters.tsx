@@ -11,6 +11,7 @@ import { EFFORT_LABELS, effortsOf, errorText, mainRows, modelsKey, percent, usag
 import { providerIcon } from "../../lib/planner";
 import { browserMode } from "../../lib/browser-mode";
 import type { ChatFormatKind } from "./chat-editor";
+import { sizable } from "../desktop/panel-size";
 
 /* 채팅 입력창의 작은 계기들: 모델, 추론 강도, 컨텍스트 윈도우를 얼마나 썼는지, 구독 한도를 얼마나 썼는지. */
 
@@ -69,7 +70,7 @@ export function EffortSelect({ bot, model, value, onChange, onClose }: { bot: Na
 /** 계기를 누르면 위로 뜨는 유리 카드. */
 function MeterCard({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return <Popover.Portal>
-    <Popover.Content className={`chat-meter material-menu${className ? ` ${className}` : ""}`} side="top" align="end" sideOffset={10} collisionPadding={12} aria-label={label}
+    <Popover.Content {...sizable(className ?? "chat-meter")} className={`chat-meter material-menu${className ? ` ${className}` : ""}`} side="top" align="end" sideOffset={10} collisionPadding={12} aria-label={label}
       onOpenAutoFocus={(event) => event.preventDefault()}>{children}</Popover.Content>
   </Popover.Portal>;
 }
@@ -129,7 +130,7 @@ export function ComposerMore({ bot, model, effort, onEffort, context, onFormat }
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild><button type="button" className="chat-more" aria-label="도구 더 보기" data-tooltip="도구 더 보기: 서식과 설정" onMouseDown={(event) => event.preventDefault()}><Ellipsis aria-hidden="true" /></button></Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="chat-meter chat-more-card material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="도구 더 보기"
+      <Popover.Content {...sizable("chat-more")} className="chat-meter chat-more-card material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="도구 더 보기"
         onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => { if (formatting.current) event.preventDefault(); formatting.current = false; }}>
         <div className="chat-more-formats" role="group" aria-label="서식">
           {FORMATS.map(([kind, label, Icon]) => <button key={kind} type="button" aria-label={label} data-tooltip={label} onMouseDown={(event) => event.preventDefault()} onClick={() => { formatting.current = true; setOpen(false); onFormat(kind); }}><Icon aria-hidden="true" /></button>)}

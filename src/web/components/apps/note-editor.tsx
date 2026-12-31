@@ -24,6 +24,7 @@ import { markdownExtensions } from "./markdown";
 import { alignColumn, insertRich, sourceSnippet, type InsertKind } from "./markdown/insert";
 import { useMobileApp } from "../../mobile/slots";
 import type { NoteTools } from "../../mobile/screens/notes";
+import { sizable } from "../desktop/panel-size";
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const SHIFT = MOD === "⌘" ? "⇧" : "Shift+";
@@ -400,7 +401,7 @@ function LinkTool({ editor, active, disabled }: { editor: Editor | null; active:
   return <Popover.Root open={open} onOpenChange={(next) => { if (next && editor) setHref(String(editor.getAttributes("link").href ?? "")); setOpen(next); }}>
     <Tool icon={Link} label="링크" keys={`${MOD}K`} active={active} disabled={disabled} trigger={(button) => <Popover.Trigger asChild>{button}</Popover.Trigger>} />
     <Popover.Portal>
-      <Popover.Content className="format-popover material-menu" side="bottom" align="start" sideOffset={6}
+      <Popover.Content {...sizable("note-link")} className="format-popover material-menu" side="bottom" align="start" sideOffset={6}
         onCloseAutoFocus={(event) => { event.preventDefault(); editor?.view.focus(); }}>
         <form className="link-form" onSubmit={apply}>
           <Input value={href} onChange={(event) => setHref(event.target.value)} placeholder="https://" aria-label="링크 주소" autoFocus

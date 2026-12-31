@@ -9,6 +9,7 @@ import { errorText, useNativeBots, type BotScheduleView } from "../../lib/native
 import { roomSchedules, scheduleMoved, scheduleRoom } from "../../lib/room-schedules";
 import { BotSelect, Row } from "./chat-bot-settings";
 import { draftOf, ruleOf, ScheduleFields, scheduleStateText, type ScheduleDraft } from "./chat-bot-schedules";
+import { sizable } from "../desktop/panel-size";
 
 /* 대화방 예약: 정한 때에 이 방의 매니저나 방의 한 봇에게 말을 보낸다. 답은 방에 쌓이고, 사용자가 자리에 없어도 허락된 범위에서 일한다. */
 
@@ -19,7 +20,7 @@ export function RoomSchedulesDialog({ room, open, onClose }: { room: ChatRoom; o
   return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog botset msgr-schedules material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("room-schedules")} className="planner-dialog botset msgr-schedules material-menu" aria-describedby={undefined}>
         <div className="planner-dialog-head botset-head">
           <span className="chat-space-mark" aria-hidden="true"><CalendarClock /></span>
           <Dialog.Title className="properties-title">대화방 예약<small>{room.name}</small></Dialog.Title>

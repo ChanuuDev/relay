@@ -17,6 +17,7 @@ import { useAttachResize } from "./chat-attach-resize";
 import { ChatContextMenu } from "./chat-context-menu";
 import { touchScreen } from "../../lib/touch";
 import { useMobileApp } from "../../mobile/slots";
+import { sizable } from "../desktop/panel-size";
 
 /** 같은 첨부인지 가리는 열쇠(메모·블루프린트·세션·채팅은 ID, 파일은 경로). */
 export function attachmentKey(item: ChatAttachment): string {
@@ -134,7 +135,7 @@ export function DraftAttachments({ items, pending, onRemove, draftKey }: {
       <Popover.Trigger ref={more} type="button" className="chat-chip-more" data-folded={!extra || undefined}
         aria-label={`첨부 ${extra}개 더 보기`}>{extra}+</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="chat-attach chat-chip-popover material-menu" aria-label="추가 첨부" side="top" align="end" sideOffset={8} collisionPadding={12}>
+        <Popover.Content {...sizable("chat-chips")} className="chat-attach chat-chip-popover material-menu" aria-label="추가 첨부" side="top" align="end" sideOffset={8} collisionPadding={12}>
           <div className="chat-attach-panel">
             <div className="chat-attach-head">
               <strong>추가 첨부</strong><span className="chat-attach-count">{extra}개</span>

@@ -9,6 +9,7 @@ import { useRoute, type RouteView } from "../../lib/chat-route";
 import { enginesOn, mainRows, percent, usageRows, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { BotProfile } from "./bot-profile";
+import { sizable } from "../desktop/panel-size";
 
 /* 다음 말을 받을 에이전트와 넘길 앞 대화의 범위를 고른다. 고르기만 해서는 채팅도 세션도 바뀌지 않는다. */
 
@@ -44,7 +45,7 @@ export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
       </button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="chat-agent-menu material-menu" side="top" align="start" sideOffset={8} collisionPadding={12} aria-label="봇 모드" onOpenAutoFocus={focusChecked}
+      <Popover.Content {...sizable("chat-mode")} className="chat-agent-menu material-menu" side="top" align="start" sideOffset={8} collisionPadding={12} aria-label="봇 모드" onOpenAutoFocus={focusChecked}
         onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
         <div className="chat-agent-title"><strong>봇 모드</strong><span>이 봇의 모든 채팅과 예약에 적용</span></div>
         <div className="chat-agent-list" role="radiogroup" aria-label="봇 모드" onKeyDown={roam}>
@@ -178,7 +179,7 @@ export function DraftAgentSelect({ bot, engine, onPick, onClose }: { bot: Native
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>{trigger}</Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="chat-agent-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="시작할 에이전트" onOpenAutoFocus={focusChecked}
+      <Popover.Content {...sizable("chat-agent")} className="chat-agent-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="시작할 에이전트" onOpenAutoFocus={focusChecked}
         onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
         <div className="chat-agent-title"><strong>시작할 에이전트</strong><span>봇의 기본 설정 대신 이 에이전트로 시작합니다</span></div>
         <DraftAgentList bot={bot} value={engine} onPick={choose} />
@@ -202,7 +203,7 @@ export function AgentSelect({ threadId, bot, route, onClose }: { threadId: strin
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>{trigger}</Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="chat-agent-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="다음 말을 받을 에이전트" onOpenAutoFocus={focusChecked}
+      <Popover.Content {...sizable("chat-agent")} className="chat-agent-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="다음 말을 받을 에이전트" onOpenAutoFocus={focusChecked}
         onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
         <div className="chat-agent-title"><strong>다음 말을 받을 에이전트</strong><span>같은 채팅에서 이어집니다</span></div>
         <AgentList threadId={threadId} bot={bot} active={route.active} value={engine} onPick={pick} />
@@ -254,7 +255,7 @@ export function RouteStrip({ threadId, route, waiting, missing, botName, onClose
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild><button type="button" className="chat-route-scope" aria-label={`넘길 앞 대화: ${SCOPE_LABELS[route.scope.mode]}`} data-tooltip="넘길 앞 대화의 범위"><span>앞 대화</span>{SCOPE_LABELS[route.scope.mode]}<ChevronDown aria-hidden="true" /></button></Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content className="chat-agent-menu chat-scope-menu material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="넘길 앞 대화" onOpenAutoFocus={focusChecked}
+          <Popover.Content {...sizable("chat-scope")} className="chat-agent-menu chat-scope-menu material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="넘길 앞 대화" onOpenAutoFocus={focusChecked}
             onCloseAutoFocus={(event) => { event.preventDefault(); if (!closing.current) onClose(); }}>
             <div className="chat-agent-title"><strong>넘길 앞 대화</strong></div>
             <ScopePicker threadId={threadId} value={route.scope} onChange={pickScope} />

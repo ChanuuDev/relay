@@ -3,6 +3,7 @@ import { Dialog } from "radix-ui";
 import { X } from "lucide-react";
 import { useMobileApp } from "../../mobile/slots";
 import { Button } from "../ui/button";
+import { sizable } from "../desktop/panel-size";
 
 export function Overlay({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const mobile = useMobileApp();
@@ -15,7 +16,7 @@ export function Overlay({ title, close, children }: { title: string; close: () =
     >
       <Dialog.Portal>
         <Dialog.Overlay className="confirm-overlay planner-overlay" />
-        <Dialog.Content className="planner-dialog material-menu inventory iv-modal" aria-describedby={undefined}>
+        <Dialog.Content {...sizable(`tool-${title}`)} className="planner-dialog material-menu inventory iv-modal" aria-describedby={undefined}>
           <header className={mobile ? "m-panel-head" : "planner-dialog-head"}>
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close asChild>

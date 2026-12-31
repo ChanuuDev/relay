@@ -10,6 +10,7 @@ import { canConfigureBots, NATIVE_ADAPTER } from "../../lib/native-bots";
 import { openBotSettings } from "./chat-bots";
 import { ChatContextMenu } from "./chat-context-menu";
 import { canMove } from "./chat-spaces";
+import { sizable } from "../desktop/panel-size";
 
 type Target = { thread: ChatThread } | { group: ChatGroup; open: boolean } | { space: ChatSpace; open: boolean };
 type Popup = { target: Target; anchor: HTMLElement; left: number; top: number; serial: number };
@@ -96,7 +97,7 @@ export function useChatSidebarMenu() {
     <Popover.Root open={action?.mode === "rename" && Boolean(thread)} onOpenChange={(open) => { if (!open && !saving) setAction(null); }}>
       <Popover.Anchor virtualRef={anchor} />
       <Popover.Portal>
-        <Popover.Content asChild className="chat-meter chat-rename material-menu" aria-label="채팅 이름 바꾸기"
+        <Popover.Content {...sizable("chat-rename")} asChild className="chat-meter chat-rename material-menu" aria-label="채팅 이름 바꾸기"
           side="bottom" align="start" sideOffset={6} collisionPadding={12}
           onCloseAutoFocus={(event) => { event.preventDefault(); if (document.activeElement === document.body) restore(); }}>
           <form onSubmit={(event) => { event.preventDefault(); void save(); }}>

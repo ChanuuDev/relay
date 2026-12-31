@@ -3,6 +3,7 @@ import { Dialog } from "radix-ui";
 import { Copy, LoaderCircle, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { barePath, fileType, formatDate, formatSize, statPath, type FileInfo } from "../../lib/files";
+import { sizable } from "../desktop/panel-size";
 
 type State = { status: "loading" | "ready" | "error"; info?: FileInfo; message?: string };
 
@@ -27,7 +28,7 @@ export function PropertiesDialog({ path, onClose, onCopy }: { path: string | nul
   return <Dialog.Root open={path !== null} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="confirm-overlay" />
-      <Dialog.Content className="properties-dialog material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("file-properties")} className="properties-dialog material-menu" aria-describedby={undefined}>
         <div className="properties-head">
           {Icon && type ? <Icon aria-hidden="true" className="files-icon properties-icon" data-tone={type.tone} /> : <span className="properties-icon" />}
           <Dialog.Title className="properties-title">{info ? info.name : path ? path.split(/[\\/]/).filter(Boolean).at(-1) ?? path : ""}</Dialog.Title>

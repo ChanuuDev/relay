@@ -13,6 +13,7 @@ import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
+import { sizable } from "../desktop/panel-size";
 
 /* 원격과 주고받는 단추와, 브랜치·원격·스태시의 일을 하기 전에 묻는 창. 무엇을 할지는 lib/git-sync.ts가 정한다. */
 
@@ -120,7 +121,7 @@ export function GitAsks({ repo, status }: { repo: string; status: GitStatus }) {
       {/* 새 양식을 열 때 배경과 본문을 함께 교체해 모바일에서 배경이 본문을 덮지 않게 한다. */}
       <Dialog.Portal key={lastForm.current?.at}>
         <Dialog.Overlay className="confirm-overlay" />
-        <Dialog.Content className={mobile ? "m-sheet git-sheet" : "git-ask material-menu"} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); back(); }}>
+        <Dialog.Content {...sizable(`git-ask-${lastForm.current?.kind}`)} className={mobile ? "m-sheet git-sheet" : "git-ask material-menu"} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); back(); }}>
           {lastForm.current && <AskForm ask={lastForm.current} repo={repo} status={status} sync={sync} mobile={mobile} onGo={(run) => { if (occupied(repo)) return; close(lastForm.current); run(); }} />}
         </Dialog.Content>
       </Dialog.Portal>

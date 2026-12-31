@@ -10,6 +10,7 @@ import { todayKey, usePlanner, type CalendarEvent } from "../../lib/planner";
 import { useMobileApp } from "../../mobile/slots";
 import { AgendaField } from "./agenda-links";
 import { AttachmentChip, NotePicker, TaskPicker } from "./planner-common";
+import { sizable } from "../desktop/panel-size";
 
 /* 일정 하나를 만들고 고치는 창과, 달력이 함께 쓰는 계산. 데스크톱 캘린더(calendar-window.tsx)와 모바일 일정(mobile/screens/calendar.tsx)이 같은 것을 쓴다. */
 
@@ -84,7 +85,7 @@ export function EventDialog({ draft, onClose }: { draft: Draft | null; onClose: 
   return <Dialog.Root open={Boolean(draft)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog cal-dialog material-menu" aria-describedby={undefined} onOpenAutoFocus={quiet ? (event) => event.preventDefault() : undefined}
+      <Dialog.Content {...sizable("calendar-event")} className="planner-dialog cal-dialog material-menu" aria-describedby={undefined} onOpenAutoFocus={quiet ? (event) => event.preventDefault() : undefined}
         onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); save(); } }}>
         {value && <form onSubmit={(event) => { event.preventDefault(); save(); }}>
           <div className="planner-dialog-head">

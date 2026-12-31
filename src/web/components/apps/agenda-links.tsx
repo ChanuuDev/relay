@@ -7,6 +7,7 @@ import { PickerDialog, PlannerSelect } from "./planner-common";
 import { openApp } from "../../lib/app-intent";
 import { botNamesOf, useAgendaLinks, useAgendasOf, useAgendaWatch } from "../../lib/agenda-links";
 import { useMessenger } from "../../lib/messenger";
+import { sizable } from "../desktop/panel-size";
 
 /* Task·메모·일정 화면에 함께 쓰는 「관련 안건」: 이 자료를 이은 Messenger 안건과 담당 봇을 보이고, 안건에 잇고 푼다. */
 
@@ -136,7 +137,7 @@ export function AgendaButton({ target }: { target: Target }) {
     </Button></Dialog.Trigger>
     <Dialog.Portal>
       <div className="confirm-overlay planner-picker-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-picker agenda-dialog material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("agenda-links")} className="planner-picker agenda-dialog material-menu" aria-describedby={undefined}>
         <div className="planner-picker-head">
           <Dialog.Title className="properties-title">관련 주제</Dialog.Title>
           <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>

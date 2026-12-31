@@ -7,6 +7,7 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { useMessenger, type ChatRoom } from "../../lib/messenger";
 import { agoOf } from "./chat-bots";
+import { sizable } from "../desktop/panel-size";
 
 /* 방의 봇 모두와 사용자가 함께 보는 글. 공통 지침은 사용자만, 결정사항은 봇도 적는다(`relay room decide`). 봇은 다음 차례의 말 앞에서 받는다.
    방의 스페이스를 바꾸면 앞에서 적은 글은 봇에게 건네지 않고, 여기서 「이 스페이스에서도 쓰기」로 넘긴 것만 건넨다. */
@@ -22,7 +23,7 @@ export function RoomRulesDialog({ room, rules, open, onClose }: { room: ChatRoom
   return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-      <Dialog.Content className="planner-dialog botset msgr-schedules msgr-rules material-menu" aria-describedby={undefined}>
+      <Dialog.Content {...sizable("room-rules")} className="planner-dialog botset msgr-schedules msgr-rules material-menu" aria-describedby={undefined}>
         <div className="planner-dialog-head botset-head">
           <span className="chat-space-mark" aria-hidden="true"><ScrollText /></span>
           <Dialog.Title className="properties-title">공통 지침·결정사항<small>{room.name}</small></Dialog.Title>

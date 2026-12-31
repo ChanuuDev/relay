@@ -22,6 +22,7 @@ import { WindowTitleBar } from "../desktop/window-title-bar";
 import { Button } from "../ui/button";
 import { SketchStage } from "./sketch-stage";
 import { SketchSave } from "./sketch-save";
+import { sizable } from "../desktop/panel-size";
 
 export { openSketch };
 
@@ -80,7 +81,7 @@ function ToolMenu({ label, icon, active, children }: { label: string; icon: Reac
       <Button variant="ghost" size="icon-sm" type="button" aria-label={label} aria-pressed={active}>{icon}</Button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="sketch-menu material-menu" side="top" sideOffset={12} collisionPadding={8} aria-label={label}
+      <Popover.Content {...sizable(`sketch-${label}`)} className="sketch-menu material-menu" side="top" sideOffset={12} collisionPadding={8} aria-label={label}
         onKeyDown={(e) => e.stopPropagation()}>
         {children}
       </Popover.Content>

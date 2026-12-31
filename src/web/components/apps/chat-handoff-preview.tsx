@@ -8,6 +8,7 @@ import { activeEngineOf, useRoute, type RouteReview } from "../../lib/chat-route
 import { nativeBotId, useNativeBots } from "../../lib/native-bots";
 import { EngineMark, SCOPE_LABELS, ScopePicker } from "./chat-agent-select";
 import { BotProfile } from "./bot-profile";
+import { sizable } from "../desktop/panel-size";
 
 /* 앞 대화를 새 에이전트(회사·계정)에 넘기기 전에 무엇이 넘어가는지 보여 주고 확인받는 창. 닫거나 취소하면 아무것도 보내지 않고 쓰던 글도 그대로 둔다. */
 
@@ -52,7 +53,7 @@ function PreviewBody({ review, onClosed }: { review: RouteReview; onClosed: () =
   const switching = from !== to || changing;
   const left = preview?.fresh ? excludedText(preview.excludedReasons) : "";
 
-  return <Dialog.Content className="chat-handoff material-menu" aria-describedby="chat-handoff-summary" aria-busy={busy ? true : undefined}
+  return <Dialog.Content {...sizable("chat-handoff")} className="chat-handoff material-menu" aria-describedby="chat-handoff-summary" aria-busy={busy ? true : undefined}
     onOpenAutoFocus={(event) => { event.preventDefault(); send.current?.focus(); }} onCloseAutoFocus={(event) => { event.preventDefault(); onClosed(); }}>
     <div className="chat-handoff-head">
       <div className="chat-handoff-marks" aria-hidden="true">{changing

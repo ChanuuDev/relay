@@ -6,6 +6,7 @@ import { agentProvider } from "../../lib/chat";
 import { request, useNativeBots, type ProfileDraft } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { Button } from "../ui/button";
+import { sizable } from "../desktop/panel-size";
 
 function imageUrl(data: string, type: string) {
   return URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type }));
@@ -98,7 +99,7 @@ export function ProfileEditor({ bot, name, engine, value, onChange, size = 96, d
     <Dialog.Root open={!!crop || reset} onOpenChange={(open) => { if (!open) close(); }}>
       <Dialog.Portal>
         <div className="confirm-overlay planner-overlay" aria-hidden="true" />
-        <Dialog.Content className="planner-dialog bot-profile-dialog material-menu" aria-describedby={undefined}>
+        <Dialog.Content {...sizable()} className="planner-dialog bot-profile-dialog material-menu" aria-describedby={undefined}>
           <Dialog.Title>{crop ? "사진 맞추기" : "기본 아이콘으로 변경할까요?"}</Dialog.Title>
           {crop ? <CropImage image={crop.image} onApply={(data) => { onChange({ base: crop.base, data }); close(); }} cancel={close} />
             : <>

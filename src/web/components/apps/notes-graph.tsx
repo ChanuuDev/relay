@@ -18,6 +18,7 @@ import { addToBlueprint } from "../../lib/blueprint";
 import { keepNextTap } from "../../lib/touch";
 import { GraphScene, type Camera, type SceneData } from "./notes-graph-scene";
 import { ContextPanel, InsightPanel, PathPanel, TOOLS, ToolRail, type GraphTool, type PathSlot } from "./notes-graph-tools";
+import { sizable } from "../desktop/panel-size";
 
 /** 그래프에서 메모를 열 때 남기는 자리. 메모에서 「그래프」로 돌아오면 이 상태로 다시 연다. */
 export type GraphReturn = {
@@ -527,7 +528,7 @@ function FilterMenu() {
       </Button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="graph-filters material-menu" side="bottom" align="end" sideOffset={8} collisionPadding={12}>
+      <Popover.Content {...sizable("graph-filters")} className="graph-filters material-menu" side="bottom" align="end" sideOffset={8} collisionPadding={12}>
         <section>
           <h4>연결</h4>
           {LINKS.map(({ kind, label, hint }) => <Toggle key={kind} on={prefs.links[kind]} onChange={(on) => prefs.setLink(kind, on)} label={label} hint={hint}

@@ -5,6 +5,7 @@ import type { ChatMessage, ChatRoomMessage, ChatSubagent } from "@relay/core";
 import { chatProgress } from "../../lib/chat-progress";
 import { enter, exit } from "../../lib/motion";
 import { usePresence } from "../../lib/presence";
+import { sizable } from "../desktop/panel-size";
 
 type Agent = ChatSubagent & { parent?: string };
 const labels = { running: "작업 중", done: "완료", failed: "실패", stopped: "종료" };
@@ -42,7 +43,7 @@ function Inspector({ agents }: { agents: Agent[] }) {
   const chosen = agents.find(a => a.id === selected) ?? agents[0]!;
   const current = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { current.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [chosen.id]);
-  return <Dialog.Content className="subagent-dialog material-menu" aria-describedby={undefined}>
+  return <Dialog.Content {...sizable("subagents")} className="subagent-dialog material-menu" aria-describedby={undefined}>
     <header><Network aria-hidden="true" /><Dialog.Title>서브에이전트 <span>{agents.length}</span></Dialog.Title>
       <Dialog.Close type="button" aria-label="작업 기록 닫기"><X /></Dialog.Close>
     </header>

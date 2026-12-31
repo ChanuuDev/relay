@@ -1066,7 +1066,7 @@ npm run build
 
 단위 테스트는 `tests/*.test.ts`를, 화면 테스트는 `tests/*.spec.ts`를 폴더에서 찾아 돌므로 새 파일을 따로 등록하지 않습니다. `npm run test:changed`는 아직 푸시하지 않은 변경이 닿는 단위 테스트만 골라 돌립니다(`dist/relay.exe`를 띄워 보는 테스트는 고르지 못하므로 `bun test ./tests/<파일>`로 따로 부릅니다). 화면을 눈으로 볼 때는 `RELAY_SHOTS=<폴더>`를 주면 테스트가 장면을 찍어 둡니다. 평소에는 찍지 않습니다.
 
-빌드와 테스트는 **쓰고 있는 Relay를 느리게 하지 않도록** 개발용 실행기를 거쳐 돕니다. `npm run build`·`npm test`·`npm run test:web`·`npm run check`는 이미 그렇게 묶여 있고, 다른 무거운 명령은 `bun scripts/dev-run.ts <명령>`(테스트는 `bun scripts/full-speed.ts <명령>`)으로 부릅니다.
+빌드와 테스트는 **쓰고 있는 Relay를 느리게 하지 않도록** 개발용 실행기를 거쳐 돕니다. `npm run build`·`npm test`·`npm run test:web`·`npm run check`는 이미 그렇게 묶여 있고, 다른 무거운 명령은 `bun scripts/dev-run.ts <명령>`(테스트는 `bun scripts/full-speed.ts <명령>`)으로 부릅니다. `bun`은 `npm install`이 `node_modules/.bin`에만 넣으므로 `npm run` 밖에서는 찾지 못할 수 있습니다. 그때는 저장소 폴더에서 `npx bun scripts/…`로 부르면 프로젝트가 정한 버전으로 돕니다.
 
 - 이 명령 아래의 프로세스를 한 묶음으로 만들어 CPU 25%·메모리 35%를 넘지 않게 합니다. 여러 세션이 불러도 이 PC에서 한 번에 하나만 돌고, 가벼운 작업부터 차례가 옵니다. 실행기가 끝나거나 죽으면 남은 프로세스도 함께 끝납니다.
 - 남은 메모리가 20%, 디스크가 15%보다 적으면 시작하지 않고 기다립니다. 쓰던 Relay의 응답이 2분 잇따라 느려지면(작업 전보다 20%나 50ms 가운데 큰 값) 빌드는 세우고 테스트는 CPU를 10%로 낮춥니다. 그래도 느리면 그 작업만 멈추고, 2분 괜찮으면 한 번 더 합니다. 같은 작업이 두 번 멈추면 더 되풀이하지 않습니다.
