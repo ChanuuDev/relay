@@ -92,8 +92,12 @@ export function SubagentLink({ message }: { message: ChatMessage }) {
   return <AgentLink agents={childrenOf(message)} history />;
 }
 
+/** 입력창 윗변에서 솟고 그 뒤로 들어간다. 입력창을 넘지 않게 자르는 일은 .subagent-slot이 맡는다. */
+const rise = (slot: HTMLElement | null) => enter(slot?.firstElementChild, { y: slot?.offsetHeight });
+const sink = (slot: HTMLElement | null) => exit(slot?.firstElementChild, { y: slot?.offsetHeight });
+
 export function RoomAgentBar({ agents }: { agents: Agent[] }) {
-  const { box, value, leaving } = usePresence(agents.length ? agents : null, enter, exit);
+  const { box, value, leaving } = usePresence(agents.length ? agents : null, rise, sink);
   return value && <div ref={box} className="subagent-slot" inert={leaving}><AgentLink agents={value} /></div>;
 }
 

@@ -125,7 +125,11 @@ test("서브에이전트의 진행과 기록은 작업별로 열리고 다음 �
   await input.press("Enter");
   await expect(bar).toContainText("2명 작업 중", { timeout: 25_000 });
   await expect(chat.locator(".chat-column")).not.toContainText("의상 메시");
-  expect((await bar.boundingBox())!.y).toBeLessThan((await input.boundingBox())!.y);
+  // 입력창 윗변에 붙고 양옆은 둥근 모서리만큼 안으로 들어간 탭이다.
+  await expect.poll(async () => {
+    const [tab, box] = [(await bar.boundingBox())!, (await chat.locator(".chat-input").boundingBox())!];
+    return [box.y - tab.y - tab.height, tab.x - box.x, box.x + box.width - tab.x - tab.width].map(Math.round);
+  }).toEqual([0, 24, 24]);
   await shot(chat.locator(".chat-stage"), "subagent-bar");
   await bar.click();
   await expect(dialog).toContainText("앞치마와 옆머리");
