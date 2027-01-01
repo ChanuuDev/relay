@@ -234,6 +234,7 @@ function parseActivity(value: unknown): ChatActivity | null {
     const offset = integer(item.stepOffset, "activity.stepOffset");
     for (const value of list(item.earlierImages, "activity.earlierImages", 128)) {
       const view = record(value, "앞선 이미지 확인");
+      if (view.name !== undefined && view.name !== "ImageGeneration" && view.name !== "ResponseImage") invalid("이미지 종류를 확인하세요.");
       const ids = list(view.images, "이미지 ID", 16);
       if (!ids.length || !ids.every(isChatUploadId) || integer(view.index, "이미지 순번") >= offset) invalid("이미지 확인 기록을 확인하세요.");
     }

@@ -77,6 +77,7 @@ async function codex() {
       const own = turnId;
       void (async () => {
         if (last(said).includes("#그림")) {
+          emit({ method: "turn/plan/updated", params: { threadId, turnId: own, plan: [{ step: "첨부 이미지 확인", status: "inProgress" }] } });
           for (const [index, input] of params.input.entries()) if (input.type === "localImage") {
             emit({ method: "item/completed", params: { threadId, turnId: own, item: { id: `view-${index}`, type: "imageView", path: input.path } } });
           }

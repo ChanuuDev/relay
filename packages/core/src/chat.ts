@@ -91,7 +91,7 @@ export type ChatActivity = {
   /** 최근 걸음 앞에 있던 중간 글. 도구 호출이 밀려나도 원래 자리에 보인다. */
   earlierNotes?: EarlierNote[];
   /** 긴 작업에서 최근 도구 목록 밖으로 밀려난 이미지 확인 결과. */
-  earlierImages?: { index: number; at?: number; images: string[] }[];
+  earlierImages?: { index: number; at?: number; images: string[]; name?: string }[];
   /** 긴 작업에서 보관 범위 앞쪽으로 밀려난 걸음 수. */
   stepOffset?: number;
   /** 여러 차례의 답을 합친 본문 중 진행 글로 이미 표시한 앞부분의 길이(문자열 인덱스). */
@@ -185,7 +185,7 @@ export function chatStepsOf(activity: ChatActivity | null | undefined): ChatStep
     const offset = activity.stepOffset ?? 0;
     const earlier: ChatStep[] = [...(activity.earlierNotes ?? [])];
     if (activity.earlierImages?.length) {
-      for (const { index, at, images } of activity.earlierImages) earlier.push({ kind: "tool", name: "ViewImage", state: "done", index, at, images });
+      for (const { index, at, images, name } of activity.earlierImages) earlier.push({ kind: "tool", name: name ?? "ViewImage", state: "done", index, at, images });
       earlier.sort((a, b) => a.index! - b.index!);
     }
     return [...earlier, ...activity.steps.map((step, index) => ({ ...step, index: offset + index }))];

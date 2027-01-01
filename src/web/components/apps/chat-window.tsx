@@ -732,7 +732,7 @@ function ActivitySteps({ steps: all, saved: kept, from: begin, since, deviceId }
     {saved?.length ? <li className="chat-step">이전 버전에 남은 설명 · 질문과의 순서는 기록되지 않았습니다.</li> : null}
     {saved?.map((text, i) => <li key={`saved-${i}`} className="chat-step" data-kind="note"><StepNote text={text} deviceId={deviceId} /></li>)}
     {runs.map((run) => run.kind === "images"
-      ? <li key={run.key} className="chat-step" data-kind="images"><ViewedImages ids={run.ids} deviceId={deviceId} /></li>
+      ? <li key={run.key} className="chat-step" data-kind="images"><ViewedImages ids={run.ids} action={run.action} deviceId={deviceId} /></li>
       : run.kind === "tools"
       ? <li key={run.key} className="chat-step" data-kind="tools"><ToolSteps items={run.items} /></li>
       : run.kind === "note"
@@ -741,19 +741,19 @@ function ActivitySteps({ steps: all, saved: kept, from: begin, since, deviceId }
   </ol>;
 }
 
-function ViewedImages({ ids, deviceId }: { ids: string[]; deviceId?: string }) {
+function ViewedImages({ ids, action, deviceId }: { ids: string[]; action: string; deviceId?: string }) {
   return <details className="chat-tool-group chat-viewed" open>
-    <summary><ImageIcon aria-hidden="true" />이미지 {ids.length}개 확인함<ChevronDown aria-hidden="true" /></summary>
+    <summary><ImageIcon aria-hidden="true" />이미지 {ids.length}개 {action}함<ChevronDown aria-hidden="true" /></summary>
     <div className="chat-viewed-list">
-      {ids.map((id, index) => <ViewedImage key={`${id}-${index}`} id={id} number={index + 1} deviceId={deviceId} />)}
+      {ids.map((id, index) => <ViewedImage key={`${id}-${index}`} id={id} name={`${action}한 이미지 ${index + 1}`} deviceId={deviceId} />)}
     </div>
   </details>;
 }
 
-function ViewedImage({ id, number, deviceId }: { id: string; number: number; deviceId?: string }) {
+function ViewedImage({ id, name, deviceId }: { id: string; name: string; deviceId?: string }) {
   const [failed, setFailed] = useState(false);
   const src = `/api/v1/chats/uploads/${id}` + (deviceId ? `?device=${encodeURIComponent(deviceId)}` : "");
-  const picture = { src, name: `확인한 이미지 ${number}`, deviceId };
+  const picture = { src, name, deviceId };
   return <button type="button" className="chat-viewed-image" aria-label={`${picture.name} ${failed ? "다시 불러오기" : "크게 보기"}`}
     data-tooltip={failed ? "다시 불러오기" : "크게 보기"}
     onClick={() => failed ? setFailed(false) : useLightbox.getState().show(picture)}

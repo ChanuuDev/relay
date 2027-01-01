@@ -67,6 +67,24 @@ function harness(input: Partial<AcpInput> = {}, sealLines: string[] = [], questi
 }
 
 describe("agy acp 브리지: 세션을 열고 일지로 옮긴다", () => {
+  test("공개 응답 · 계획과 첨부 자료, 이름 없는 도구의 제목을 보존한다", async () => {
+    const h = harness();
+    await h.open();
+    h.update({ sessionUpdate: "plan", entries: [{ content: "결과 비교", status: "in_progress", metadata: "비공개" }] });
+    h.update({ sessionUpdate: "tool_call", toolCallId: "tool", title: "자료 대조", status: "completed" });
+    h.update({ sessionUpdate: "agent_message_chunk", content: { type: "resource_link", name: "결과", uri: "https://example.org/report" } });
+    h.update({ sessionUpdate: "agent_message_chunk", content: { type: "resource_link", name: "첨부", uri: "javascript:비공개" } });
+    h.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "비교 완료" } });
+    h.reply({ id: h.prompts()[0]!.id, result: { stopReason: "end_turn" } });
+    await h.tick();
+    const progress = h.reduced();
+    expect(progress.reply).toBe("비교 완료");
+    expect(JSON.stringify(progress.notes)).toContain("진행 중 · 결과 비교");
+    expect(JSON.stringify(progress.notes)).toContain("[결과](https://example.org/report)");
+    expect(progress.steps[1]).toMatchObject({ name: "자료 대조", state: "done" });
+    expect(JSON.stringify(h.emitted)).not.toMatch(/비공개|javascript:/);
+  });
+
   test("이미지 확인 · 결과가 먼저 와도 성공한 그림의 ID만 일지에 적는다", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "relay-acp-images-"));
     const h = harness({}, [], true, new ToolImages(dir, "test"));

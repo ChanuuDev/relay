@@ -111,6 +111,14 @@ if (args[0] === "app-server") {
       if (said.includes("#stderr")) { process.stderr.write(`오류 출력 ${turns}\n`); await Bun.sleep(500); }
       item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
       item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
+      if (said.includes("#responses")) {
+        emit({ method: "turn/plan/updated", params: { threadId, turnId, plan: [
+          { step: "문서 확인", status: "completed" }, { step: "예시 실행", status: "inProgress" },
+        ] } });
+        item({ type: "webSearch", id: "web", query: "달력 아이콘" });
+        writeFileSync("sample.png", readFileSync(import.meta.dir + "/../../../src/web/public/icons/calendar.png"));
+        item({ type: "imageGeneration", id: "generated", status: "completed", savedPath: cwd + "/sample.png" });
+      }
       if (said.includes("#views")) {
         const icon = (name: string) => readFileSync(import.meta.dir + "/../../../src/web/public/icons/" + name + ".png");
         writeFileSync("chat.png", icon("chat"));
@@ -332,6 +340,10 @@ if (value("--prompt-file")) {
   const tool = { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "C:\\relay\\demo\\SOUL.md" } } };
   step({ step_index: 1, state: "ACTIVE", step_type: "tool", ...tool });
   step({ step_index: 1, state: "DONE", step_type: "tool", ...tool });
+  if (said.includes("#responses")) {
+    step({ step_index: 2, state: "DONE", step_type: "plan", entries: [{ status: "completed", content: "문서 확인" }] });
+    step({ step_index: 3, state: "DONE", step_type: "agent_response", text: "검토를 마쳤습니다." });
+  }
   if (said.includes("#views")) {
     writeFileSync("board.png", readFileSync(import.meta.dir + "/../../../src/web/public/icons/board.png"));
     step({ step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "view_file", tool_info: { parameters: { AbsolutePath: process.cwd() + "/board.png" } } });

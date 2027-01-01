@@ -1,7 +1,8 @@
 import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { askQuestion, type AskDesk, type AskReply, type RunAsks } from "./asks";
-import { isRecord, numberOf, textOf } from "./progress";
+import { isRecord, numberOf, planText, textOf } from "./progress";
 
 /**
  * 지킴이가 `agy acp`(Agent Client Protocol, 표준 입출력의 JSON-RPC)와 말을 주고받는다. agy 1.5.31에서 확인했다.
@@ -47,6 +48,19 @@ export type AcpOptions = {
 const QUESTION_TOOL = "ask_question";
 const SESSION_NOT_FOUND = -32002;
 const MAX_TEXT = 200_000;
+
+/** 답변에 명시적으로 첨부한 자료만 링크한다. 본문이나 인증 정보를 일지에 복사하지 않는다. */
+function resourceLink(content: Json): string | null {
+  if (typeof content.uri !== "string") return null;
+  try {
+    const url = new URL(content.uri);
+    if (url.username || url.password) return null;
+    const name = (textOf(content.name) ?? "첨부 자료").replace(/[\[\]\\\r\n]/g, " ");
+    const target = url.protocol === "file:" && !url.hostname ? encodeURI(fileURLToPath(url).replaceAll("\\", "/"))
+      : url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    return target ? `[${name}](${target.replaceAll("(", "%28").replaceAll(")", "%29")})` : null;
+  } catch { return null; }
+}
 
 function steerText(line: string): string | null {
   const trimmed = line.trim();
@@ -231,8 +245,30 @@ export function antigravityAcp(options: AcpOptions): { forward: (lines: string[]
   const update = (params: Json) => {
     if (!opened || params.sessionId !== sessionId || !isRecord(params.update)) return;
     const event = params.update, kind = event.sessionUpdate;
+    if (kind === "plan") {
+      const text = planText(event.entries);
+      if (text) { endMessage(); emit({ event: "plan", text }); }
+      return;
+    }
     if (kind === "agent_message_chunk") {
-      const text = isRecord(event.content) && event.content.type === "text" && typeof event.content.text === "string" ? event.content.text : "";
+      const content = event.content;
+      if (!isRecord(content)) return;
+      if (content.type === "resource_link") {
+        const link = resourceLink(content);
+        if (!link) return;
+        endMessage();
+        step({ step_index: stepOf(`resource:${steps.size}`), state: "DONE", step_type: "agent_response", text_delta: link });
+        reply = link;
+        return;
+      }
+      if (content.type === "image") {
+        const ids = options.images?.blocks([content]);
+        if (!ids?.length) return;
+        endMessage();
+        step({ step_index: stepOf(`image:${steps.size}`), state: "DONE", step_type: "agent_image", image_ids: ids });
+        return;
+      }
+      const text = content.type === "text" && typeof content.text === "string" ? content.text : "";
       if (!text) return;
       const key = `message:${textOf(event.messageId) ?? "one"}`;
       if (message && message.key !== key) endMessage();
@@ -250,7 +286,7 @@ export function antigravityAcp(options: AcpOptions): { forward: (lines: string[]
       const known = tools.get(callId);
       const ended = event.status === "completed" || event.status === "failed";
       if (known?.ended) return;
-      const name = textOf(event.name) ?? known?.name ?? (event.kind === "read" ? "read_file" : "도구");
+      const name = textOf(event.name) ?? known?.name ?? (event.kind === "read" ? "read_file" : textOf(event.title) ?? "도구");
       const location = (Array.isArray(event.locations) && isRecord(event.locations[0]) ? textOf(event.locations[0].path) : null) ?? known?.location;
       // 결과 블록과 완료 알림이 따로 오기도 한다. 실패하면 보관하지 않는다.
       const pictures = Array.isArray(event.content) ? event.content.filter(item => isRecord(item)

@@ -1,7 +1,7 @@
 import type { BotEngine, EngineTurn } from "./engines";
 import { codexContext } from "./codex-session";
 import { agentOf, appendStep } from "./subagents";
-import { clip, deny, endTool, isRecord, missSteer, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineState } from "./progress";
+import { clip, deny, endTool, isRecord, missSteer, oneLine, pushNote, pushPlan, pushTool, reduceAsk, restart, textOf, toolDetail, type EngineState } from "./progress";
 
 /** app-server 한 프로세스에서 세션을 열고, 같은 차례에 추가 입력을 전달한다. */
 const CODEX_TESTED_VERSION = "0.177.4";
@@ -41,6 +41,10 @@ export function plainCommand(command: string): string {
 function toolOf(item: Record<string, unknown>): { name: string; input: Record<string, unknown> } | null {
   switch (item.type) {
     case "image_view": return { name: "ViewImage", input: { file_path: item.path } };
+    case "image_generation": return { name: "ImageGeneration", input: { file_path: item.path } };
+    case "dynamic_tool_call": return { name: textOf(item.tool) ?? "도구", input: {} };
+    case "web_fetch": return { name: "WebFetch", input: { url: item.url } };
+    case "sleep": return { name: "대기", input: { duration: item.duration_ms } };
     case "command_execution": return { name: "Bash", input: { command: plainCommand(textOf(item.command) ?? "") } };
     case "file_change": {
       const changes = Array.isArray(item.changes) ? item.changes.filter(isRecord) : [];
@@ -79,6 +83,9 @@ export function reduceCodex(state: EngineState, line: string): void {
   };
 
   switch (event.type) {
+    case "turn.plan":
+      if (typeof event.text === "string") pushPlan(state, event.text);
+      return;
     case "relay.subagent": {
       const id = textOf(event.id);
       if (!id) return;
@@ -116,6 +123,10 @@ export function reduceCodex(state: EngineState, line: string): void {
       const item = isRecord(event.item) ? event.item : {};
       const id = textOf(item.id);
       const completed = event.type === "item.completed";
+      if (item.type === "notice") {
+        if (completed && typeof item.text === "string") pushNote(state, item.text, false);
+        return;
+      }
       if (item.type === "agent_message") {
         const said = textOf(item.text)?.trim();
         if (said && completed) { pushNote(state, said); progress.reply = said; }
@@ -124,14 +135,20 @@ export function reduceCodex(state: EngineState, line: string): void {
       if (item.type === "error") { const error = textOf(item.message); if (error && completed) failure(oneLine(error)); return; }
       const tool = toolOf(item);
       if (!tool) return;
-      if (!id || !state.byTool.has(id)) pushTool(state, id, tool.name, tool.input);
+      const known = id ? state.byTool.get(id) : undefined;
+      if (!known) pushTool(state, id, tool.name, tool.input);
+      else if (completed) {
+        const detail = toolDetail(tool.name, tool.input);
+        if (detail) known.step.detail = detail;
+      }
       if (!completed) return;
       if (item.status === "declined") deny(state, id, tool.name, tool.input);
       const code = item.exit_code;
-      endTool(state, id, item.status === "failed" || (typeof code === "number" && code !== 0), { ids: item.image_ids });
+      endTool(state, id, item.status === "failed" || (typeof code === "number" && code !== 0), { ids: item.image_ids, input: tool.input });
       return;
     }
     case "turn.completed":
+      if (!progress.reply && progress.imageSteps?.some(item => item.step.name === "ImageGeneration")) progress.reply = "이미지를 생성했습니다.";
       progress.finished = true;
       progress.asks = [];
       progress.failed = false;

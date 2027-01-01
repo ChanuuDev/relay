@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.47.1 (2027-01-01)
+
+- 채팅에서 빠지던 작업 계획, 검색어, 도구 요약, 자료 링크를 진행 과정에 표시합니다. 생성한 이미지와 답에 첨부한 이미지도 구분해서 볼 수 있습니다.
+- 완료 알림에만 담긴 답변이나 구조화된 결과가 비어 보이던 문제를 고쳤습니다.
+
 ## 3.47.0 (2027-01-01)
 
 - 채팅에서 Codex·Claude Code·Antigravity가 확인한 이미지를 진행 과정에 모아 보여 줍니다. 묶음을 접거나 펼치고, 썸네일을 눌러 크게 볼 수 있습니다.

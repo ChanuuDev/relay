@@ -3,7 +3,7 @@ import { isChatNoReply, nativeBotMcpServers, type ChatAttachment, type NativeBot
 import type { BotEngine } from "./engines";
 import { botPermissions, QUESTION_TOOL, rulePath, suggestRule } from "./permissions";
 import { agentOf, appendStep, finishDelegation, reduceChild, startDelegation } from "./subagents";
-import { clip, deny, endTool, isRecord, missSteer, numberOf, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineAsk, type EngineState } from "./progress";
+import { clip, deny, endTool, isRecord, missSteer, numberOf, oneLine, planText, pushNote, pushPlan, pushTool, reduceAsk, responseImages, restart, textOf, type EngineAsk, type EngineState } from "./progress";
 
 /**
  * Claude Code 엔진: 봇의 한 차례를 `claude -p --output-format stream-json`으로 돌린다.
@@ -176,6 +176,26 @@ export function askDetail(input: unknown): string | undefined {
   return raw === "{}" ? undefined : clip(raw, ASK_TEXT);
 }
 
+/** TaskUpdate는 제목을 다시 주지 않는다. 같은 차례에서 확인한 제목과 완료 상태만 표시한다. */
+function taskResult(state: EngineState, id: string, result: Record<string, unknown>) {
+  const known = state.byTool.get(id);
+  if (known?.step.state !== "running" || !isRecord(known.input)) return;
+  const { input, step } = known;
+  if (step.name === "TodoWrite") return pushPlan(state, planText(input.todos));
+  if (step.name !== "TaskCreate" && step.name !== "TaskUpdate") return;
+  const titles = state.progress.taskTitles ??= new Map();
+  const task = isRecord(result.task) ? result.task : {};
+  const taskId = textOf(task.id) ?? textOf(result.taskId) ?? textOf(input.taskId);
+  const subject = textOf(task.subject) ?? textOf(input.subject);
+  if (taskId && subject) titles.set(taskId, subject);
+  const title = subject ?? (taskId ? titles.get(taskId) ?? `할 일 #${taskId}` : null);
+  const status = isRecord(result.statusChange) ? result.statusChange.to : input.status;
+  const label = status === "completed" ? "완료" : status === "in_progress" ? "진행 중" : status === "deleted" ? "삭제"
+    : status === "pending" || step.name === "TaskCreate" ? "예정" : subject ? "제목 변경" : null;
+  if (title && label) pushNote(state, `${label} · ${oneLine(title)}`, false);
+  if (taskId && status === "deleted") titles.delete(taskId);
+}
+
 /**
  * 줄 하나를 읽어 진행 상태에 반영한다. JSON이 아닌 줄과 모르는 줄은 버린다.
  * 서브에이전트의 속 걸음은 부모의 도구 호출 하나와 분리해 둔다.
@@ -194,6 +214,12 @@ export function reduceLine(state: EngineState, line: string): void {
   const parent = textOf(event.parent_tool_use_id);
   if (parent && (type === "assistant" || type === "user" || type === "result")) {
     reduceChild(state, parent, event);
+    return;
+  }
+
+  if (type === "tool_use_summary") {
+    const summary = textOf(event.summary)?.trim();
+    if (summary && !parent && progress.notes.at(-1) !== summary) pushNote(state, summary, false);
     return;
   }
 
@@ -227,7 +253,11 @@ export function reduceLine(state: EngineState, line: string): void {
   if (type === "system") {
     const task = textOf(event.tool_use_id);
     if (task && (event.subtype === "task_started" || event.subtype === "task_progress" || event.subtype === "task_notification")) {
-      if (!progress.subagents?.some(agent => agent.id === task) && event.task_type !== "local_agent") return;
+      if (!progress.subagents?.some(agent => agent.id === task) && event.task_type !== "local_agent") {
+        const summary = textOf(event.summary);
+        if (!parent && event.subtype === "task_notification" && summary) pushNote(state, summary, false);
+        return;
+      }
       const agent = agentOf(state, task);
       if (!agent) return;
       if (event.subtype === "task_notification") agent.state = event.status === "failed" ? "failed" : event.status === "stopped" ? "stopped" : "done";
@@ -247,10 +277,12 @@ export function reduceLine(state: EngineState, line: string): void {
       progress.model = textOf(event.model) ?? progress.model;
       progress.cliVersion = textOf(event.claude_code_version) ?? progress.cliVersion;
       progress.apiKeySource = textOf(event.apiKeySource) ?? progress.apiKeySource;
-    } else if (event.subtype === "compact_boundary" && isRecord(event.compact_metadata) && event.compact_metadata.trigger === "manual") {
-      // 정리만 한 차례는 result에 본문이 없을 수 있다.
-      progress.reply = "컨텍스트를 정리했습니다.";
-      pushNote(state, progress.reply, false);
+    } else if (event.subtype === "compact_boundary" && isRecord(event.compact_metadata)) {
+      if (event.compact_metadata.trigger === "manual") {
+        // 정리만 한 차례는 result에 본문이 없을 수 있다.
+        progress.reply = "컨텍스트를 정리했습니다.";
+        pushNote(state, progress.reply, false);
+      } else if (event.compact_metadata.trigger === "auto") pushNote(state, "컨텍스트를 자동으로 정리했습니다.", false);
     } else if (event.subtype === "permission_denied") {
       deny(state, textOf(event.tool_use_id), textOf(event.tool_name) ?? "도구", undefined);
     }
@@ -286,6 +318,14 @@ export function reduceLine(state: EngineState, line: string): void {
           if (said && !isChatNoReply(said)) pushNote(state, said, own);
           if (said && own) progress.accepted = true;
           if (said) progress.reply = said;
+        } else if (block.type === "image" && own) {
+          responseImages(state, state.images?.blocks([block]));
+        } else if (block.type === "server_tool_use" || block.type === "mcp_tool_use") {
+          const name = block.name === "web_search" ? "WebSearch" : block.name === "web_fetch" ? "WebFetch" : textOf(block.name) ?? "도구";
+          pushTool(state, textOf(block.id), name, block.input);
+        } else if (typeof block.type === "string" && block.type.endsWith("_tool_result")) {
+          const error = isRecord(block.content) && String(block.content.type).endsWith("_error");
+          endTool(state, textOf(block.tool_use_id), error || block.is_error === true, { content: block.content });
         } else if (block.type === "tool_use") {
           pushTool(state, textOf(block.id), textOf(block.name) ?? "도구", block.input);
           if (typeof block.id === "string" && typeof block.name === "string") startDelegation(state, block.id, block.name, block.input);
@@ -297,7 +337,11 @@ export function reduceLine(state: EngineState, line: string): void {
       if (!isRecord(block) || block.type !== "tool_result") continue;
       finishDelegation(state, block, event.tool_use_result);
       if (progress.asks.length) progress.asks = progress.asks.filter((item) => item.toolUseId !== block.tool_use_id);
-      endTool(state, textOf(block.tool_use_id), block.is_error === true, { content: block.content });
+      const id = textOf(block.tool_use_id);
+      const result = isRecord(event.tool_use_result) ? event.tool_use_result : {};
+      const failed = block.is_error === true || result.success === false;
+      if (!failed && id) taskResult(state, id, result);
+      endTool(state, id, failed, { content: block.content });
     }
     return;
   }
@@ -314,10 +358,13 @@ export function reduceLine(state: EngineState, line: string): void {
     progress.usage = isRecord(event.usage) ? event.usage : null;
     noteWindow(state, event.modelUsage);
     const errors = Array.isArray(event.errors) ? event.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
-    const result = textOf(event.result)?.trim() ?? "";
+    const structured = event.structured_output;
+    const result = textOf(event.result)?.trim() || (!progress.failed && structured != null
+      ? "```json\n" + JSON.stringify(structured, null, 2) + "\n```" : "");
     // 도중에 다음 요청이 들어오면 result 뒤에도 실행이 이어진다. 별도 assistant 글이 없던 답도 그 자리에 남긴다.
     if (!progress.failed && result && result !== progress.reply && !isChatNoReply(result)) pushNote(state, result);
     if (result) progress.reply = result;
+    else if (!progress.failed && !progress.reply && progress.imageSteps?.some(item => item.step.name === "ResponseImage")) progress.reply = "이미지를 첨부했습니다.";
     if (!progress.failed) progress.accepted = true;
     else {
       progress.sessionMissing = event.startup_failure_reason === "resume_target_not_found" || errors.some((item) => /No conversation found with session ID/i.test(item));

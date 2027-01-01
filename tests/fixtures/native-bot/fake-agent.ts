@@ -106,6 +106,11 @@ emit({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt:
 emit({ type: "assistant", message: { model: using, usage: { input_tokens: 2, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 4_998 }, content: [{ type: "text", text: "살펴보겠습니다." }] }, parent_tool_use_id: null });
 emit({ type: "assistant", message: { model: using, content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "C:/relay/demo/SOUL.md" } }] }, parent_tool_use_id: null });
 await sleep(delay);
+if (said.includes("#responses")) {
+  const data = readFileSync(import.meta.dir + "/../../../src/web/public/icons/notes.png").toString("base64");
+  emit({ type: "tool_use_summary", summary: "문서의 항목을 확인했습니다." });
+  emit({ type: "assistant", message: { content: [{ type: "image", source: { type: "base64", data } }] } });
+}
 if (said.includes("#views")) {
   const data = readFileSync(import.meta.dir + "/../../../src/web/public/icons/files.png").toString("base64");
   emit({ type: "assistant", message: { content: [{ type: "tool_use", id: "image", name: "Read", input: { file_path: "files.png" } }] } });

@@ -20,6 +20,8 @@ export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 
 /** 줄을 읽어 쌓는 진행 상태. */
 export type EngineProgress = {
+  lastPlan?: string;
+  taskTitles?: Map<string, string>;
   subagents?: ChatSubagent[];
   steps: ChatStep[];
   stepOffset: number;
@@ -123,6 +125,7 @@ export function toolDetail(name: string, input: unknown): string | undefined {
   if (!isRecord(input)) return undefined;
   const pick = (key: string) => textOf(input[key]);
   switch (name) {
+    case "대기": return typeof input.duration === "number" ? `${input.duration / 1000}초` : undefined;
     case "Bash": case "PowerShell": { const command = pick("command"); return command ? clip(oneLine(command), DETAIL_TEXT) : undefined; }
     case "Read": case "Write": case "Edit": case "MultiEdit": case "NotebookEdit": {
       const file = pick("file_path") ?? pick("notebook_path");
@@ -171,6 +174,27 @@ export function pushNote(state: EngineState, said: string, own = true) {
   if (state.progress.notes.length > NOTES_KEPT + 1) state.progress.notes.shift();
 }
 
+/** Codex 계획, Claude 할 일, ACP 계획에서 화면에 공개된 항목만 뽑는다. */
+export function planText(entries: unknown, explanation?: unknown): string {
+  if (!Array.isArray(entries)) return "";
+  const lines: string[] = [];
+  for (const entry of entries) {
+    if (!isRecord(entry)) continue;
+    const text = textOf(entry.step) ?? textOf(entry.content);
+    if (!text) continue;
+    const status = entry.status === "completed" ? "완료" : entry.status === "inProgress" || entry.status === "in_progress" ? "진행 중" : "예정";
+    lines.push(`- ${status} · ${oneLine(text)}`);
+  }
+  if (!lines.length) return "";
+  return ["**작업 계획**", textOf(explanation)?.trim(), lines.join("\n")].filter(Boolean).join("\n\n");
+}
+
+export function pushPlan(state: EngineState, text: string) {
+  if (!text || state.progress.lastPlan === text) return;
+  state.progress.lastPlan = text;
+  pushNote(state, text);
+}
+
 /** 도중에 더한 말이 작업 종료 직전이거나 입력 거절로 에이전트에 닿지 못했다. */
 export function missSteer(state: EngineState, count = 1, text = "작업이 끝났거나 입력이 거절되어 추가 메시지를 전달하지 못했습니다. 다시 보내 주세요.") {
   const n = Number.isFinite(count) && count > 0 ? Math.trunc(count) : 1;
@@ -199,17 +223,31 @@ export function endTool(state: EngineState, id: string | null, failed: boolean, 
   let images = Array.isArray(result.ids) ? result.ids.filter(isChatUploadId).slice(0, 16) : [];
   if (!images.length && state.images) {
     images = state.images.blocks(result.content);
-    if (!images.length && (known.step.name === "Read" || known.step.name === "ViewImage")) {
+    if (!images.length && (known.step.name === "Read" || known.step.name === "ViewImage" || known.step.name === "ImageGeneration")) {
       images = state.images.file(result.input ?? known.input);
     }
   }
   if (images.length) {
-    known.step.images = images;
-    const viewed = state.progress.imageSteps ??= [];
-    viewed.push({ index: known.index, step: known.step });
-    // 진행 보고 한도 안에서 최근 걸음 밖으로 밀려난 그림도 남긴다.
-    if (viewed.length > 128) viewed.shift();
+    recordImages(state, known.step, known.index, images);
   }
+}
+
+function recordImages(state: EngineState, step: ToolStep, index: number, images: string[]) {
+  step.images = images;
+  const viewed = state.progress.imageSteps ??= [];
+  viewed.push({ index, step });
+  // 진행 보고 한도 안에서 최근 걸음 밖으로 밀려난 그림도 남긴다.
+  if (viewed.length > 128) viewed.shift();
+}
+
+/** 에이전트가 답에 직접 붙인 이미지는 읽기 도구 호출로 세지 않는다. */
+export function responseImages(state: EngineState, ids: unknown) {
+  const images = Array.isArray(ids) ? ids.filter(isChatUploadId).slice(0, 16) : [];
+  if (!images.length) return;
+  const step: ToolStep = { kind: "tool", name: "ResponseImage", state: "done" };
+  pushStep(state, step);
+  state.progress.accepted = true;
+  recordImages(state, step, state.progress.stepOffset + state.progress.steps.length - 1, images);
 }
 
 /** 지킴이가 새 세션으로 다시 돌린다는 줄(`relay_retry`)이면 앞의 시도에서 읽은 것을 버리고 true를 돌려준다. */
@@ -407,7 +445,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     if (!failed && progress.reply) {
       // 앞부분이 같은 별도 설명은 남긴다. 최종 답과 내용이 같은 마지막 글만 한 번 뺀다.
       const parts = noteParts(progress.reply);
-      const at = steps.findLastIndex(step => step.kind === "note") + 1 - parts.length;
+      const at = steps.findLastIndex(step => step.kind === "note" && step.text === parts.at(-1)) + 1 - parts.length;
       if (at >= 0 && parts.every((part, i) => {
         const step = steps[at + i];
         return step?.kind === "note" && step.text === part;
@@ -434,7 +472,8 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
   let earlier = progress.noteSteps.length;
   while (earlier && progress.noteSteps[earlier - 1]!.index >= stepOffset) earlier--;
   const earlierImages = progress.imageSteps?.flatMap(({ index, step }) =>
-    index < stepOffset && step.images ? [{ index, at: step.at, images: step.images }] : []);
+    index < stepOffset && step.images ? [{ index, at: step.at, images: step.images,
+      ...(step.name === "ImageGeneration" || step.name === "ResponseImage" ? { name: step.name } : {}) }] : []);
   const stats = {
     ...(progress.turns !== null ? { turns: progress.turns } : {}), ...(progress.costUsd !== null ? { costUsd: progress.costUsd } : {}),
     ...(progress.durationMs !== null ? { durationMs: progress.durationMs } : {}), ...(progress.model ? { model: progress.model } : {}),

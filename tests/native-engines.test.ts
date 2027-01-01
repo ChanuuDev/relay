@@ -228,6 +228,15 @@ describe("Antigravity 엔진", () => {
   const step = (step_index: number, state: string, step_type: string, extra: Record<string, unknown> = {}) => ({ event: "step_update", step_update: { conversation_id: SESSION, step_index, state, step_type, ...extra } });
   const tool = (name: string, parameters: Record<string, unknown>) => ({ tool_name: name, tool_info: { name, parameters } });
 
+  test("공개 응답 · Antigravity가 마지막 글을 완료 단계에만 주면 답으로 쓰고 거부·실패는 구별한다", () => {
+    const complete = (state: string, result: object) => feed(reduceAntigravity, createEngineState(), [
+      step(1, state, "agent_response", { text: "답변" }), { event: "result", result: { status: "SUCCESS", response: "", ...result } },
+    ]).progress;
+    expect(complete("DONE", {})).toMatchObject({ failed: false, reply: "답변" });
+    expect(complete("ERROR", {})).toMatchObject({ failed: true, reply: "" });
+    expect(complete("DONE", { denied_actions: [{ action: "command" }] })).toMatchObject({ failed: true, reply: "" });
+  });
+
   test("조각으로 오는 글을 모아 걸음과 답으로 옮긴다", () => {
     const state = feed(reduceAntigravity, createEngineState(), [
       "log line",

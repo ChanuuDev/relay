@@ -2,7 +2,7 @@ import type { Readable, Writable } from "node:stream";
 import { createInterface, type Interface } from "node:readline";
 import { MAX_CHAT_ASK_QUESTIONS } from "@relay/core";
 import { answerText, askQuestion, type AskDesk, type AskReply, type RunAsks } from "./asks";
-import { isRecord, textOf } from "./progress";
+import { isRecord, planText, textOf } from "./progress";
 import { codexAgents } from "./codex-agents";
 
 type Json = Record<string, unknown>;
@@ -192,6 +192,56 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
     send({ id: 3, method: thread.threadId ? "thread/resume" : "thread/start", params: Object.keys(config).length ? { ...params, config } : params });
   };
+  // 완료 항목이 차례 종료 목록에도 실릴 수 있다. 글 조각은 완성본에 본문이 없을 때만 쓴다.
+  const completedItems = new Set<string>();
+  const drafts = new Map<string, string>();
+  const relayItem = (item: Json, completed: boolean) => {
+    const id = textOf(item.id);
+    const key = id && `${item.type}:${id}`;
+    if (key && completedItems.has(key)) return;
+    if (completed && key) completedItems.add(key);
+    const output = (value: Json) => emit({ type: completed ? "item.completed" : "item.started", item: { id: item.id, ...value } });
+    if (item.type === "agentMessage" || item.type === "plan" || item.type === "exitedReviewMode") {
+      if (!completed) return;
+      const text = textOf(item.type === "exitedReviewMode" ? item.review : item.text) ?? (id ? drafts.get(id) : null);
+      if (id) drafts.delete(id);
+      if (item.type === "agentMessage" && item.delivery === "async" && askAsync(item)) return;
+      if (text) output({ type: "agent_message", text });
+      return;
+    }
+    if (item.type === "contextCompaction" || item.type === "enteredReviewMode") {
+      if (!completed) return;
+      if (item.type === "contextCompaction" && compact) compacted = true;
+      else output({ type: "notice", text: item.type === "contextCompaction" ? "컨텍스트를 자동으로 정리했습니다." : "검토를 시작했습니다." });
+      return;
+    }
+    const result = isRecord(item.result) ? item.result : null;
+    const failed = item.status === "failed" || item.success === false || !!item.error || !!item.failure || result?.isError === true;
+    const status = failed ? "failed" : item.status;
+    const content = item.type === "mcpToolCall" ? result?.content : item.type === "functionCallOutput" ? item.output
+      : item.type === "dynamicToolCall" ? item.contentItems : null;
+    const ids = completed && !failed && Array.isArray(content) ? images?.blocks(content) : undefined;
+    switch (item.type) {
+      case "imageView": if (completed) output({ type: "image_view", path: item.path, status }); break;
+      case "imageGeneration": output({ type: "image_generation", path: item.savedPath, status }); break;
+      case "functionCallOutput": if (ids?.length) output({ type: "image_view", image_ids: ids }); break;
+      case "commandExecution": output({ type: "command_execution", command: item.command, status, exit_code: item.exitCode }); break;
+      case "fileChange": output({ type: "file_change", status, changes: Array.isArray(item.changes)
+        ? item.changes.filter(isRecord).map(c => ({ path: c.path, kind: isRecord(c.kind) ? c.kind.type : c.kind })) : undefined }); break;
+      case "dynamicToolCall": case "mcpToolCall":
+        output({ type: item.type === "dynamicToolCall" ? "dynamic_tool_call" : "mcp_tool_call", server: item.server, tool: item.tool, status,
+          ...(ids?.length ? { image_ids: ids } : {}) });
+        break;
+      case "webSearch": {
+        const action = isRecord(item.action) ? item.action : {};
+        const queries = Array.isArray(action.queries) ? action.queries.filter(q => typeof q === "string").join(" · ") : "";
+        if (action.type === "openPage") output({ type: "web_fetch", url: action.url, status });
+        else output({ type: "web_search", query: textOf(item.query) ?? textOf(action.query) ?? textOf(action.pattern) ?? queries, status });
+        break;
+      }
+      case "sleep": output({ type: "sleep", duration_ms: item.durationMs, status }); break;
+    }
+  };
   const reader = opened?.reader ?? createInterface({ input: stdout });
   const onLine = (line: string) => {
     if (finished) return;
@@ -283,6 +333,15 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       emit({ type: "turn.started" });
     } else if (threadId && params.threadId === threadId && turnId) {
       if (method === "turn/completed" && isRecord(params.turn) && params.turn.id === turnId) {
+        const items = Array.isArray(params.turn.items) ? params.turn.items.filter(isRecord) : [];
+        const announced = new Set(items.map(item => item.id));
+        for (const [id, text] of drafts) {
+          if (!announced.has(id) && text.trim()) emit({ type: "item.completed", item: { type: "agent_message", id, text } });
+        }
+        for (const item of items) {
+          if (item.id && item.status !== "inProgress" && item.status !== "in_progress") relayItem(item, true);
+        }
+        drafts.clear();
         if (compact && params.turn.status === "completed") {
           if (!compacted) return fail("컨텍스트 정리 완료를 확인하지 못했습니다.");
           emit({ type: "item.completed", item: { type: "agent_message", text: "컨텍스트를 정리했습니다." } });
@@ -291,26 +350,14 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
         terminal = params.turn.status === "completed" ? { type: "turn.completed" } : { type: "turn.failed", error: params.turn.error };
         if (!pending.size) finish(terminal);
       } else if (params.turnId === turnId && (method === "item/started" || method === "item/completed") && isRecord(params.item)) {
-        const item = params.item;
-        if (method === "item/completed" && ((mode === "plan" && item.type === "plan") || (mode === "review" && item.type === "exitedReviewMode"))) {
-          emit({ type: "item.completed", item: { id: item.id, type: "agent_message", text: mode === "plan" ? item.text : item.review } });
-          return;
-        }
-        if (compact && method === "item/completed" && item.type === "contextCompaction") compacted = true;
-        if (method === "item/completed" && item.type === "agentMessage" && item.delivery === "async" && askAsync(item)) return;
-        const completed = method === "item/completed";
-        const result = isRecord(item.result) ? item.result : null;
-        const content = item.type === "mcpToolCall" ? result?.content : item.type === "functionCallOutput" ? item.output
-          : item.type === "dynamicToolCall" ? item.contentItems : null;
-        const ids = completed && item.status !== "failed" && item.success !== false && !item.error && result?.isError !== true && Array.isArray(content)
-          ? images?.blocks(content) : undefined;
-        if (item.type === "imageView" || (ids?.length && item.type !== "mcpToolCall")) {
-          if (completed) emit({ type: "item.completed", item: { type: "image_view", id: item.id, path: item.type === "imageView" ? item.path : undefined, status: item.status, image_ids: ids } });
-          return;
-        }
-        const types: Record<string, string> = { agentMessage: "agent_message", commandExecution: "command_execution", fileChange: "file_change", mcpToolCall: "mcp_tool_call", webSearch: "web_search" };
-        const type = types[String(item.type)];
-        if (type) emit({ type: method.replace("/", "."), item: { id: item.id, type, text: item.text, command: item.command, status: item.status, exit_code: item.exitCode, server: item.server, tool: item.tool, ...(ids?.length ? { image_ids: ids } : {}), changes: Array.isArray(item.changes) ? item.changes.filter(isRecord).map(c => ({ path: c.path, kind: isRecord(c.kind) ? c.kind.type : c.kind })) : undefined } });
+        relayItem(params.item, method === "item/completed");
+      } else if (params.turnId === turnId && method === "turn/plan/updated") {
+        const text = planText(params.plan, params.explanation);
+        if (text) emit({ type: "turn.plan", text });
+      } else if (params.turnId === turnId && (method === "item/agentMessage/delta" || method === "item/plan/delta")
+          && typeof params.itemId === "string" && typeof params.delta === "string") {
+        const key = (method === "item/plan/delta" ? "plan:" : "agentMessage:") + params.itemId;
+        if (!completedItems.has(key)) drafts.set(params.itemId, (drafts.get(params.itemId) ?? "") + params.delta);
       }
     }
   };

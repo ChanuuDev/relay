@@ -55,6 +55,41 @@ describe("Codex 실시간 스티어링 (codexLive)", () => {
     return { stdin, stdout, sent, emitted, forward, reply, tick, startTurn, sealCalls: () => sealCalls };
   }
 
+  test("공개 응답 · 계획, 검색어, 도구, 정리 알림과 마지막 글을 놓치거나 중복하지 않는다", async () => {
+    const h = harness();
+    await h.startTurn();
+    const send = (method: string, body: object) => h.reply({ method, params: { threadId: "thr_1", turnId: "trn_1", ...body } });
+    const plan = [{ step: "문서 확인", status: "completed" }, { step: "예시 실행", status: "inProgress" }];
+    send("turn/plan/updated", { plan, explanation: "절차를 확인합니다." });
+    send("turn/plan/updated", { plan, explanation: "절차를 확인합니다." });
+    send("turn/plan/updated", { plan: [{ step: "남의 계획" }], turnId: "trn_2" });
+    send("item/started", { item: { type: "webSearch", id: "search", query: "" } });
+    const search = { type: "webSearch", id: "search", query: "공개 검색어", results: [{ snippet: "내부 자료" }] };
+    send("item/completed", { item: search });
+    send("item/completed", { item: { type: "dynamicToolCall", id: "dyn", tool: "lookup", success: false, arguments: { secret: "내부 인자" } } });
+    send("item/completed", { item: { type: "contextCompaction", id: "short" } });
+    send("item/completed", { item: { type: "plan", id: "proposal", text: "제안한 계획" } });
+    send("item/agentMessage/delta", { itemId: "text", delta: "중간 " });
+    send("item/agentMessage/delta", { itemId: "text", delta: "안내" });
+    send("item/completed", { item: { type: "agentMessage", id: "text", text: "" } });
+    send("item/agentMessage/delta", { itemId: "text", delta: "늦은 중복" });
+    send("item/agentMessage/delta", { itemId: "last", delta: "불완전한 글" });
+    send("turn/completed", { turn: { id: "trn_1", status: "completed", items: [
+      search, { type: "reasoning", id: "private", text: "내부 글" }, { type: "agentMessage", id: "last", text: "최종 답" },
+    ] } });
+    await h.tick();
+    const state = createEngineState();
+    for (const event of h.emitted) reduceCodex(state, JSON.stringify(event));
+    const steps = activityOf(state.progress, { final: true }).steps!;
+    expect(steps.filter(s => s.kind === "note" && s.text.includes("진행 중 · 예시 실행"))).toHaveLength(1);
+    expect(steps.filter(s => s.kind === "tool")).toMatchObject([
+      { name: "WebSearch", detail: "공개 검색어", state: "done" }, { name: "lookup", state: "failed" },
+    ]);
+    expect(steps.slice(-3)).toMatchObject([{ text: "컨텍스트를 자동으로 정리했습니다." }, { text: "제안한 계획" }, { text: "중간 안내" }]);
+    expect(state.progress.reply).toBe("최종 답");
+    expect(JSON.stringify(h.emitted)).not.toMatch(/남의 계획|내부|늦은 중복|불완전한 글/);
+  });
+
   test("서브에이전트 두 명의 공개 대화·도구만 모으고 조회 실패와 자식 종료는 부모를 끝내지 않는다", async () => {
     const h = harness();
     await h.startTurn();

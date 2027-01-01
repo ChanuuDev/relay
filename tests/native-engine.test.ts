@@ -262,6 +262,38 @@ describe("Claude 엔진: 줄 읽기", () => {
     expect(activityOf(state.progress).asks).toBeUndefined();
   });
 
+  test("공개 응답 · Claude 할 일의 제목과 실제로 성공한 상태 변경만 표시한다", () => {
+    const state = createEngineState();
+    const call = (id: string, name: string, input: object, result: object) => {
+      reduceLine(state, JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } }));
+      reduceLine(state, JSON.stringify({ type: "user", tool_use_result: result, message: { content: [{ type: "tool_result", tool_use_id: id }] } }));
+    };
+    call("a", "TaskCreate", { subject: "문서 검토", description: "숨김" }, { task: { id: "1", subject: "문서 검토" } });
+    call("b", "TaskUpdate", { taskId: "1", status: "in_progress" }, { success: false });
+    call("c", "TaskUpdate", { taskId: "1" }, { success: true, statusChange: { from: "pending", to: "completed" } });
+    expect(state.progress.notes).toEqual(["예정 · 문서 검토", "완료 · 문서 검토"]);
+  });
+
+  test("공개 응답 · Claude 서버 검색, 도구 요약, 할 일과 자동 정리를 최종 답과 분리한다", () => {
+    const state = createEngineState();
+    const line = (event: object) => reduceLine(state, JSON.stringify(event));
+    line({ type: "assistant", message: { content: [
+      { type: "server_tool_use", id: "search", name: "web_search", input: { query: "결과 대조" } },
+      { type: "web_search_tool_result", tool_use_id: "search", content: [{ type: "web_search_result", encrypted_content: "숨김" }] },
+      { type: "tool_use", name: "TodoWrite", id: "list", input: { todos: [{ content: "결과 확인", status: "completed" }] } },
+    ] } });
+    line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "list", content: "숨김" }] } });
+    line({ type: "tool_use_summary", summary: "공개 검색을 마쳤습니다." });
+    line({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto" } });
+    line({ type: "result", subtype: "success", result: "", structured_output: { count: 2 } });
+    const steps = activityOf(state.progress, { final: true }).steps!;
+    expect(steps[0]).toMatchObject({ name: "WebSearch", detail: "결과 대조", state: "done" });
+    expect(JSON.stringify(steps)).toContain("완료 · 결과 확인");
+    expect(steps.slice(-2)).toMatchObject([{ text: "공개 검색을 마쳤습니다." }, { text: "컨텍스트를 자동으로 정리했습니다." }]);
+    expect(state.progress.reply).toContain('"count": 2');
+    expect(JSON.stringify(steps)).not.toContain("숨김");
+  });
+
   test("도구 사이의 긴 공개 설명과 추가 질문 답변은 자르지 않고 도구 출력과 내부 블록은 표시하지 않는다", () => {
     const state = createEngineState();
     const line = (value: unknown) => reduceLine(state, JSON.stringify(value));

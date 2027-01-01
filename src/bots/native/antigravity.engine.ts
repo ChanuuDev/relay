@@ -3,7 +3,7 @@ import path from "node:path";
 import { acpInput } from "./antigravity-acp";
 import type { BotEngine, EngineTurn } from "./engines";
 import { RELAY_RULES } from "./permissions";
-import { blockedText, clip, deny, endTool, isRecord, missSteer, numberOf, pushNote, pushTool, reduceAsk, restart, textOf, type EngineState } from "./progress";
+import { blockedText, clip, deny, endTool, isRecord, missSteer, numberOf, planText, pushNote, pushPlan, pushTool, reduceAsk, responseImages, restart, textOf, type EngineState } from "./progress";
 
 /**
  * Antigravity 엔진: 봇의 한 차례를 `agy --input-format stream-json --output-format stream-json`으로 돌린다(1.5.28에서 확인).
@@ -125,6 +125,11 @@ export function reduceAntigravity(state: EngineState, line: string): void {
 
   if (reduceAsk(state, event)) return;
 
+  if (event.event === "plan" && !state.compactSession) {
+    pushPlan(state, textOf(event.text) ?? planText(event.entries));
+    return;
+  }
+
   // `agy acp`가 알려 준 컨텍스트 사용량. 값이 온전할 때만 적는다.
   if (event.event === "context") {
     const used = numberOf(event.used), size = numberOf(event.size);
@@ -143,15 +148,27 @@ export function reduceAntigravity(state: EngineState, line: string): void {
     const step = isRecord(event.step_update) ? event.step_update : {};
     const id = `step:${String(step.step_index)}`;
     const ended = step.state === "DONE" || step.state === "ERROR";
+    if (step.step_type === "plan" && step.state !== "ERROR") {
+      pushPlan(state, planText(step.entries ?? step.plan, step.explanation));
+      return;
+    }
     if (step.step_type === "user_input" && step.state === "DONE") progress.accepted = true;
+    if (step.step_type === "agent_image" && step.state === "DONE") {
+      responseImages(state, step.image_ids);
+      return;
+    }
     if (step.step_type === "agent_response") {
       // 글은 조각으로 온다. 다 모였을 때 한 번에 적는다.
-      const said = (state.drafts.get(id) ?? "") + (typeof step.text_delta === "string" ? step.text_delta : "");
+      const said = (ended && textOf(step.text)) || (state.drafts.get(id) ?? "") + (typeof step.text_delta === "string" ? step.text_delta : "");
       state.drafts.set(id, said);
       if (said.trim()) progress.accepted = true;
       if (!ended) return;
       state.drafts.delete(id);
-      if (said.trim()) { pushNote(state, said.trim()); progress.reply = said.trim(); }
+      if (said.trim()) {
+        pushNote(state, said.trim());
+        if (step.state === "DONE") progress.reply = said.trim();
+      }
+      if (step.state === "DONE" && Array.isArray(step.content)) responseImages(state, state.images?.blocks(step.content));
       return;
     }
     if (step.step_type !== "tool") return;
@@ -187,7 +204,11 @@ export function reduceAntigravity(state: EngineState, line: string): void {
   for (const action of Array.isArray(result.denied_actions) ? result.denied_actions : []) {
     if (isRecord(action)) denyAction(state, action);
   }
-  const reply = textOf(result.response)?.trim() ?? "";
+  const last = progress.steps.at(-1);
+  const clean = !result.error && !(Array.isArray(result.denied_actions) && result.denied_actions.length);
+  const fallback = last?.kind === "note" && last.text === progress.reply ? progress.reply
+    : last?.kind === "tool" && last.name === "ResponseImage" && last.images?.length ? "이미지를 첨부했습니다." : "";
+  const reply = textOf(result.response)?.trim() || (clean ? fallback : "");
   if (result.status === "SUCCESS" && reply) { progress.reply = reply; progress.accepted = true; return; }
   const error = textOf(result.error);
   progress.failed = true;
