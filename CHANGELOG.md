@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.46.0 (2027-01-01)
+
+- 채팅에서 `/`를 입력하면 Codex·Claude Code·Antigravity별 명령을 골라 모델과 추론 강도를 바꾸고, 상태를 보거나 플랜 모드로 요청할 수 있습니다.
+- 지원하는 GPT 모델에서 `/persistent` 또는 `/persistant`로 지속 모드를 켜고 끌 수 있습니다. `/review`로 Codex에 코드 검토도 맡길 수 있습니다.
+
 ## 3.45.5 (2026-12-31)
 
 - 긴 채팅을 열 때 화면이 멈추던 문제를 고쳤습니다. 최근 대화를 넉넉히 먼저 보여 주고, 매우 긴 대화의 앞부분은 위로 올라갈 때 이어서 나타납니다. 이어지는 동안에도 읽던 줄은 그 자리에 있습니다. Messenger와 휴대폰도 같습니다.

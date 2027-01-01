@@ -21,7 +21,7 @@ if (args[0] === "usage") {
   process.exit(0);
 }
 if (args[0] === "app-server") {
-  let threadId = "", sandbox = "", said = "", cwd = "";
+  let threadId = "", sandbox = "", said = "", cwd = "", model = "";
   // 한 프로세스가 여러 차례를 받을 수 있다(워밍). 차례마다 ID가 다르다.
   let turnId = "turn-live", turns = 0, previous = "";
   const log = (line: string) => { if (process.env.FAKE_AGENT_LOG) appendFileSync(process.env.FAKE_AGENT_LOG, `${line}\n`); };
@@ -70,7 +70,14 @@ if (args[0] === "app-server") {
       sandbox = params.sandbox === "danger-full-access" ? "full" : params.sandbox;
       policy = String(params.approvalPolicy ?? ""); reviewer = String(params.approvalsReviewer ?? "");
       cwd = params.cwd ?? "";
-      emit({ id, result: { thread: { id: threadId } } });
+      model = params.model ?? "gpt-test";
+      emit({ id, result: { thread: { id: threadId }, model } });
+    }
+    if (request.method === "review/start") {
+      if (params.threadId !== threadId || params.delivery !== "inline" || !params.target.instructions.includes("[현재 요청]")) fail("wrong review");
+      emit({ id, result: { turn: { id: turnId }, reviewThreadId: threadId } });
+      item({ id: "review", type: "exitedReviewMode", review: "코드 검토가 끝났습니다." });
+      emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
     }
     if (request.method === "thread/compact/start") {
       if (!threadId || params.threadId !== threadId || params.input) fail("wrong compact request");
@@ -86,6 +93,14 @@ if (args[0] === "app-server") {
       if (late) emit(late);
       turns += 1; turnId = turns === 1 ? "turn-live" : `turn-live-${turns}`; noted = "";
       said = params.input[0].text.trim();
+      if (said.includes("#effort")) noted = ` [${model} · ${params.effort ?? "default"}]`;
+      if (params.collaborationMode?.mode === "plan") {
+        if (params.collaborationMode.settings.model !== model) fail("wrong plan model");
+        emit({ id, result: { turn: { id: turnId } } });
+        item({ id: "plan", type: "plan", text: `작업 계획 · ${params.collaborationMode.settings.reasoning_effort}` });
+        emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+        continue;
+      }
       previous = said;
       log(`turn ${process.pid} ${said.replace(/\s+/g, " ").slice(-60)}`);
       const marker = process.env.RELAY_USER_HOME + "/refused";
@@ -298,6 +313,7 @@ if (value("--prompt-file")) {
     process.exit(0);
   }
   let said = (JSON.parse(input.trim().split("\n")[0]!) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;
+  if (said.includes("#plancheck")) said += ` [${value("--mode")}/${value("--model")}/${value("--effort")}]`;
   const id = resumed ?? "0a9e0000-0000-4000-8000-000000000001";
   const step = (update: Record<string, unknown>) => emit({ event: "step_update", step_update: { conversation_id: id, ...update } });
   emit({ event: "init", conversation_id: id, init: { permission_mode: "request-review" } });

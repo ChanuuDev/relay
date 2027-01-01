@@ -2,6 +2,8 @@
  * 채팅 입력창의 `/`(스킬·명령·MCP 서버)와 `@`(파일·폴더). 화면(입력창과 말풍선)과 서버(봇에게 보낼 글)가 같은 규칙으로 글을 읽는다.
  */
 
+import type { NativeBotEngine } from "./native-bot.js";
+
 export const CHAT_COMMAND_KINDS = ["skill", "mcp", "command"] as const;
 /** skill은 스킬, mcp는 MCP 서버, command는 에이전트 CLI에 들어 있는 명령이다. */
 export type ChatCommandKind = (typeof CHAT_COMMAND_KINDS)[number];
@@ -21,6 +23,56 @@ export type ChatCommand = {
   off?: boolean;
 };
 export type ChatCommandsResponse = { schemaVersion: 1; items: ChatCommand[]; error?: string };
+
+/** 터미널 UI 없이 채팅에서 실행할 수 있는 명령. */
+const COMMON: Omit<ChatCommand, "kind">[] = [
+  { name: "model", hint: "[모델] [--reasoning=강도]", description: "이 채팅에서 쓸 모델을 고릅니다" },
+  { name: "effort", aliases: ["reasoning"], hint: "[강도]", description: "현재 모델의 추론 강도를 고릅니다" },
+  { name: "plan", hint: "[할 일]", description: "이번 요청은 플랜 모드에서 계획만 세웁니다" },
+  { name: "compact", description: "지금까지 나눈 대화를 요약해 컨텍스트를 줄입니다" },
+  { name: "status", description: "이 채팅의 모델, 추론 강도, 권한과 컨텍스트 사용량을 봅니다" },
+  { name: "permissions", aliases: ["approvals"], description: "이 봇의 권한 설정을 엽니다" },
+  { name: "skills", description: "사용할 수 있는 스킬을 찾습니다" },
+  { name: "mcp", description: "사용할 수 있는 MCP 서버를 찾습니다" },
+  { name: "mention", description: "파일이나 폴더를 찾아 첨부합니다" },
+  { name: "new", aliases: ["clear"], description: "기존 대화를 남겨 두고 새 채팅을 엽니다" },
+  { name: "rename", hint: "[새 제목]", description: "이 채팅의 이름을 바꿉니다" },
+  { name: "copy", description: "마지막 답변을 복사합니다" },
+  { name: "help", description: "채팅에서 쓸 수 있는 명령을 봅니다" },
+];
+
+const ENGINE_COMMANDS: Record<NativeBotEngine, Omit<ChatCommand, "kind">[]> = {
+  codex: [
+    { name: "persistent", aliases: ["persistant"], hint: "[on | off | 할 일]", description: "이 채팅에서 지속 모드를 켜거나 이전 추론 강도로 돌아갑니다" },
+    { name: "review", hint: "[검토할 내용]", description: "Codex로 변경한 코드나 지정한 내용을 검토합니다" },
+    { name: "recap", description: "지금까지 한 일과 남은 일을 간추립니다" },
+    { name: "init", description: "프로젝트를 살펴보고 AGENTS.md 작성을 돕습니다" },
+    { name: "diff", description: "작업 폴더의 Git 변경 사항을 봇에게 요청합니다" },
+    { name: "pwd", description: "봇에게 현재 작업 디렉토리를 확인합니다" },
+    { name: "usage", description: "Codex 구독 사용량을 봅니다" },
+  ],
+  antigravity: [
+    { name: "usage", aliases: ["quota"], description: "Antigravity 모델별 사용량을 봅니다" },
+    { name: "grill-me", hint: "[주제]", description: "작업 전에 한 가지씩 질문하며 요구사항을 정리합니다" },
+    { name: "browser", hint: "[할 일]", description: "브라우저에서 할 일을 맡깁니다" },
+    { name: "swarm", hint: "[할 일]", description: "여러 에이전트가 나누어 맡을 작업을 지정합니다" },
+  ],
+  claude: [], // 나머지는 Claude Code가 initialize에서 알려 준다.
+  grok: [],
+};
+
+export function chatBuiltins(engine: NativeBotEngine): ChatCommand[] {
+  return engine === "grok" ? [] : [...COMMON, ...ENGINE_COMMANDS[engine]].map(item => ({ ...item, kind: "command" }));
+}
+
+/** 설정을 바꾸는 명령은 직접 보낸 말의 첫 단어가 정확히 일치해야 한다. */
+export function chatBuiltin(engine: NativeBotEngine, text: string) {
+  const match = /^\/([a-z-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
+  if (!match) return null;
+  const name = match[1]!.toLowerCase();
+  const command = chatBuiltins(engine).find(item => item.name === name || item.aliases?.includes(name));
+  return command ? { name: command.name, argument: match[2]?.trim() ?? "" } : null;
+}
 
 /** `@`로 찾은 파일·폴더 하나. at은 글에 적는 경로(작업 폴더 안이면 상대 경로)다. */
 export type ChatFileHit = { kind: "file" | "directory"; name: string; path: string; at: string };

@@ -259,7 +259,13 @@ export class EngineCatalog {
   async models(engine: NativeBotEngine): Promise<NativeBotModels> {
     const status = await this.status(engine);
     if (!status.ok) return { engine, models: [], base: { efforts: [] }, error: status.reason };
-    if (trial()?.bots === "fake") return { engine, models: [], base: { efforts: [] } };
+    if (trial()?.bots === "fake") {
+      if (engine === "codex") {
+        const efforts: NativeBotEffort[] = ["medium", "persistent"];
+        return { engine, models: [{ id: "relay-trial", label: "시험 모델", efforts }], base: { efforts, label: "시험 모델" } };
+      }
+      return { engine, models: [], base: { efforts: [] } };
+    }
     const cli = this.cli(engine);
     const env = this.options.accountEnv?.(engine);
     const meta = this.options.accountMeta?.(engine);

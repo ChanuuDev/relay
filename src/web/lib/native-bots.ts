@@ -362,14 +362,14 @@ type SoulAnswer = NativeBotTextResponse & Partial<NativeBotSoulResponse>;
 const soulOf = (data: SoulAnswer): NativeBotSoul => (data.fixed !== undefined && data.version !== undefined
   ? { fixed: data.fixed, own: data.own ?? "", version: data.version, baseSkill: data.baseSkill } : { ...splitSoul(data.text), version: "" });
 
-export const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", ultra: "울트라" };
+export const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", ultra: "울트라", persistent: "지속 모드" };
 
 /** 그 모델이 받는 추론 강도. 목록에 없는 모델(직접 적은 것)은 무엇을 받는지 몰라, 이 에이전트의 모델들이 받는 것을 모두 돌려준다. 모델을 고르지 않았으면 에이전트 기본값의 것이다. */
 export function effortsOf(listed: NativeBotModels | undefined, model: string | null): readonly NativeBotEffort[] {
   const models = listed?.models ?? [];
-  if (!listed || (!models.length && !listed.base.efforts.length)) return NATIVE_BOT_EFFORTS.filter((item) => item !== "none" && item !== "minimal" && item !== "ultra");
+  if (!listed || (!models.length && !listed.base.efforts.length)) return NATIVE_BOT_EFFORTS.filter((item) => item !== "none" && item !== "minimal" && item !== "ultra" && item !== "persistent");
   if (!model) return listed.base.efforts;
-  return models.find((item) => item.id === model)?.efforts ?? NATIVE_BOT_EFFORTS.filter((item) => models.some((entry) => entry.efforts.includes(item)));
+  return models.find((item) => item.id === model)?.efforts ?? NATIVE_BOT_EFFORTS.filter((item) => item !== "persistent" && models.some((entry) => entry.efforts.includes(item)));
 }
 
 /** 한도 사용률(0–1)을 백분율 글자로. */

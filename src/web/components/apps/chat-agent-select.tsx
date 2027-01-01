@@ -22,7 +22,8 @@ const watchNarrow = (changed: () => void) => { const query = matchMedia(NARROW);
 export const useNarrow = () => useSyncExternalStore(watchNarrow, () => matchMedia(NARROW).matches);
 
 /** 모드는 봇 설정과 같은 값을 사용한다. 다른 엔진으로 넘길 때는 실제로 적용되는 권한을 표시한다. */
-export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
+export function ModeSelect({ bot, engine, disabled, onChange, onClose, triggerRef }: {
+  triggerRef?: React.Ref<HTMLButtonElement>;
   bot: NativeBotView; engine: NativeBotEngine; disabled: boolean; onChange: (level: NativeBotLevel, ask: boolean) => void; onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -40,7 +41,7 @@ export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
   const current = modes.find((mode) => mode.level === (restricted && bot.level === "work" ? "read" : bot.level) && mode.ask === (bot.level === "work" && asks && bot.ask))!;
   return <Popover.Root open={open && !disabled} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-mode" disabled={disabled} aria-label={`봇 모드: ${current.label}`} data-tooltip={`${current.label} · ${current.hint}`}>
+      <button ref={triggerRef} type="button" className="chat-mode" disabled={disabled} aria-label={`봇 모드: ${current.label}`} data-tooltip={`${current.label} · ${current.hint}`}>
         <current.icon aria-hidden="true" /><span>{current.label}</span><ChevronDown aria-hidden="true" />
       </button>
     </Popover.Trigger>

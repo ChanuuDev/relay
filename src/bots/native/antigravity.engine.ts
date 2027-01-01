@@ -42,7 +42,7 @@ export function antigravitySettings(bot: Pick<EngineTurn["bot"], "level" | "allo
   return { ...base, permissions: { allow: [...new Set([...translated([...RELAY_RULES, ...bot.allowedTools]), ...attached])], deny: [] } };
 }
 
-type Workspace = Pick<EngineTurn, "bot"> & Partial<Pick<EngineTurn, "home" | "cwd">>;
+type Workspace = Pick<EngineTurn, "bot"> & Partial<Pick<EngineTurn, "home" | "cwd" | "mode">>;
 
 // 스페이스에서 실행해도 봇 폴더의 지침과 .agents/hooks.json을 함께 읽는다.
 function folders({ bot, home, cwd }: Workspace) {
@@ -61,7 +61,8 @@ export function antigravityArguments(turn: Workspace & Pick<EngineTurn, "session
   if (bot.model) args.push("--model", bot.model);
   // 모델을 고르지 않으면 추론 강도도 정하지 않는다. 기본 모델의 이름에 이미 강도가 들어 있다.
   if (bot.model && bot.effort) args.push("--effort", bot.effort);
-  if (bot.level === "full") args.push("--dangerously-skip-permissions");
+  if (turn.mode === "plan") args.push("--mode", "plan");
+  else if (bot.level === "full") args.push("--dangerously-skip-permissions");
   return args;
 }
 
@@ -200,7 +201,8 @@ export const antigravityEngine: BotEngine = {
   command: (turn) => {
     if (turn.transport === "acp" && turn.bot.level === "full") return { args: antigravityAcpArguments(turn), stdin: acpInput({ sessionId: turn.resume ? turn.sessionId : null, cwd: turn.cwd ?? turn.home, model: turn.bot.model, effort: turn.bot.model ? turn.bot.effort : null, text: turn.text }) };
     const compact = turn.resume && turn.text === "/compact";
-    return { args: antigravityArguments(turn, compact), settings: antigravitySettings(turn.bot, turn.attachments), stdin: compact ? "" : antigravityLine(turn.text) };
+    const text = turn.promptCommand ? `/${turn.promptCommand} ${turn.text}` : turn.text;
+    return { args: antigravityArguments(turn, compact), settings: antigravitySettings(turn.bot, turn.attachments), stdin: compact ? "" : antigravityLine(text) };
   },
   reduce: reduceAntigravity,
 };

@@ -24,7 +24,7 @@ export function codexCommand(turn: EngineTurn) {
   };
   if (turn.resume && turn.text === "/compact") return { args, stdin: JSON.stringify({ thread, compact: true }) };
   const input = [{ type: "text", text: turn.text, text_elements: [] }, ...turn.attachments.flatMap(item => item.kind === "image" && item.path ? [{ type: "localImage", path: item.path }] : [])];
-  return { args, stdin: JSON.stringify({ thread, input, effort: bot.effort ?? undefined }) };
+  return { args, stdin: JSON.stringify({ thread, input, effort: bot.effort ?? undefined, mode: turn.mode }) };
 }
 
 const SHELL = /^(?:"[^"]*[\\/](?:pwsh|powershell|bash|sh|zsh)(?:\.exe)?"|\S*(?:pwsh|powershell|bash|sh|zsh)(?:\.exe)?)\s+(?:-NoProfile\s+)?(?:-Command|-lc|-c)\s+([\s\S]+)$/i;

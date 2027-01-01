@@ -5341,6 +5341,8 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .chat-handoff-actions, .chat-sheet-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex-shrink: 0; padding: 14px 16px 16px; }
 :is(.chat-handoff-actions, .chat-sheet-foot) [data-slot="button"] { height: 38px; border-radius: 11px; font-size: var(--fs-13); font-weight: 600; }
 
+.chat-handoff-actions.chat-command-close { grid-template-columns: 1fr; }
+
 /* 좁은 화면의 하단 시트 */
 .chat-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 96; display: flex; flex-direction: column; max-height: calc(100dvh - 48px); padding-bottom: env(safe-area-inset-bottom, 0px); border-radius: 24px 24px 0 0; border-bottom: none; color: var(--foreground); font-size: var(--fs-12); outline: none;
   animation: chat-sheet-in .3s cubic-bezier(.2, .85, .25, 1); }

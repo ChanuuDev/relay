@@ -15,6 +15,9 @@ export type EngineTurn = {
   /** 채팅 제목. */
   title: string;
   text: string;
+  /** 사용자가 이번 차례에 직접 지정한 실행 방식과 CLI 내장 명령. */
+  mode?: "plan" | "review";
+  promptCommand?: string;
   sessionId: string;
   resume: boolean;
   attachments: readonly ChatAttachment[];

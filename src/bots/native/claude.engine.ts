@@ -23,6 +23,7 @@ export type ClaudeCommandInput = {
   cwd?: string;
   /** 이 차례의 설정 파일을 둘 자리. 실행기가 settings를 이 경로에 적는다. */
   settingsPath: string;
+  plan?: boolean;
   sessionId: string;
   resume: boolean;
   /** 봇의 MCP 서버를 적을 자리. 봇에게 MCP 서버가 있으면 실행기가 이 경로에 적는다. */
@@ -60,7 +61,7 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
   // 허락과 질문은 같은 길(표준 입력과 출력)로 온다. 질문만 받는 차례에는 지킴이가 질문 밖의 요청을 화면에 묻지 않고 바로 정한다.
   const prompts = ask || question;
   // 읽기 수준의 `dontAsk`는 묻지 않고 거부하는 방식이고 질문 도구도 허락 목록과 상관없이 막는다(2.1.347에서 확인). 묻게 하려면 기본 방식으로 돈다.
-  const mode = prompts && permissions.mode === "dontAsk" ? "default" : permissions.mode;
+  const mode = input.plan ? "plan" : prompts && permissions.mode === "dontAsk" ? "default" : permissions.mode;
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
   if (input.resume) args.push("--resume", input.sessionId, "--allow-account-switch");
   else args.push("--session-id", input.sessionId);
@@ -350,8 +351,9 @@ export const claudeEngine: BotEngine = {
   live: true,
   ownsSession: false,
   env: (bot) => bot.level === "full" && bot.projectPaths.length ? { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" } : undefined,
-  command: ({ bot, home, cwd, title, text, sessionId, resume, attachments, ask, question, files }) => ({
-    ...claudeCommand({ bot, home, ...(cwd ? { cwd } : {}), title, sessionId, resume, attachments, ask, question, settingsPath: files.settings, mcpPath: files.mcp }), stdin: userLine(text),
+  command: ({ bot, home, cwd, title, text, sessionId, resume, attachments, ask, question, files, mode, promptCommand }) => ({
+    ...claudeCommand({ bot, home, ...(cwd ? { cwd } : {}), title, sessionId, resume, attachments, ask, question, settingsPath: files.settings, mcpPath: files.mcp, plan: mode === "plan" }),
+    stdin: userLine(promptCommand ? `/${promptCommand} ${text}` : text),
   }),
   reduce: reduceLine,
 };

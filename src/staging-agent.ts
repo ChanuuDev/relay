@@ -57,7 +57,13 @@ async function claude(args: string[]) {
 async function codex() {
   let threadId = "", turnId = "", turns = 0;
   for await (const { id, method, params } of lines()) {
-    if (method === "thread/start" || method === "thread/resume") { threadId = params?.threadId ?? crypto.randomUUID(); emit({ id, result: { thread: { id: threadId } } }); }
+    if (method === "thread/start" || method === "thread/resume") { threadId = params?.threadId ?? crypto.randomUUID(); emit({ id, result: { thread: { id: threadId }, model: params?.model ?? MODEL } }); }
+    else if (method === "review/start") {
+      turnId = `trial-${turns += 1}`;
+      emit({ id, result: { turn: { id: turnId }, reviewThreadId: threadId } });
+      emit({ method: "item/completed", params: { threadId, turnId, item: { id: "trial_review", type: "exitedReviewMode", review: "시험 봇이 검토 요청을 받았습니다. 실제 코드는 검토하지 않았습니다." } } });
+      emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+    }
     else if (method === "thread/compact/start") {
       turnId = `trial-${turns += 1}`;
       emit({ id, result: {} });
@@ -71,7 +77,10 @@ async function codex() {
       const own = turnId;
       void (async () => {
         if (what === "천천히") await sleep(LONG_MS);
-        if (what !== "실패") emit({ method: "item/completed", params: { threadId, turnId: own, item: { id: "trial_answer", type: "agentMessage", text: answerOf(said) } } });
+        const plan = params?.collaborationMode?.mode === "plan";
+        const persistent = (params?.effort ?? params?.collaborationMode?.settings?.reasoning_effort) === "persistent";
+        const mode = (plan ? " · 플랜 모드" : "") + (persistent ? " · 지속 모드" : "");
+        if (what !== "실패") emit({ method: "item/completed", params: { threadId, turnId: own, item: { id: "trial_answer", type: plan ? "plan" : "agentMessage", text: answerOf(said, mode) } } });
         emit({ method: "turn/completed", params: { threadId, turn: { id: own, status: what === "실패" ? "failed" : "completed", ...(what === "실패" ? { error: { message: FAILED } } : {}) } } });
       })();
     } else if (method === "turn/steer") emit({ id, result: { turnId } });

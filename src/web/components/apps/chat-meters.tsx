@@ -199,7 +199,7 @@ function AccountQuickSwitch({ engine, view }: { engine: NativeBotEngine; view?: 
 }
 
 /** 봇이 실행되는 PC의 구독 사용량. 계정 전환은 이 PC의 봇에만 제공한다. */
-export function UsageMeter({ bot, agent, model, working }: { bot?: NativeBotView; agent?: string; model: string | null; working: boolean }) {
+export function UsageMeter({ bot, agent, model, working, triggerRef }: { triggerRef?: React.Ref<HTMLButtonElement>; bot?: NativeBotView; agent?: string; model: string | null; working: boolean }) {
   const engine = agentEngineOf(agent);
   const on = useNativeBots((state) => state.available === true);
   const peer = bot?.peer;
@@ -232,7 +232,7 @@ export function UsageMeter({ bot, agent, model, working }: { bot?: NativeBotView
     if (supportsUsage) refresh();
   }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-usage" aria-label={main.length ? `${title}: ${main.map((row) => `${shortName(row)} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : missing ? `${title} 확인` : `${title}: ${activeAccount?.label ?? "시스템 기본"}`} data-tooltip={peer ? `${peer.name} · ${title}` : missing ? `${title} 확인` : main.length ? `${title} 및 계정 전환` : `${title} 전환`}>
+      <button ref={triggerRef} type="button" className="chat-usage" aria-label={main.length ? `${title}: ${main.map((row) => `${shortName(row)} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : missing ? `${title} 확인` : `${title}: ${activeAccount?.label ?? "시스템 기본"}`} data-tooltip={peer ? `${peer.name} · ${title}` : missing ? `${title} 확인` : main.length ? `${title} 및 계정 전환` : `${title} 전환`}>
         {(accountBadge || (!main.length && !missing)) && <span className="chat-usage-account"><User aria-hidden="true" /><span>{activeAccount?.label ?? "시스템 기본"}</span></span>}
         {missing && <span className="chat-usage-item">사용량 확인</span>}
         {main.map((row) => <span key={shortName(row)} className="chat-usage-item" data-tone={toneOf(row.ratio)}>

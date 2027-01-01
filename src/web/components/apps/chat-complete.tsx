@@ -112,17 +112,18 @@ export const ChatComplete = forwardRef<CompleteHandle, {
   bot?: NativeBotView;
   /** 이름을 다 쳤을 때의 Enter. 고르지 않고 바로 보낸다. */
   typed(): boolean;
+  initialFilter?: ChatCommandKind | null;
   listId: string;
   onActive(id: string | null): void;
   onPick(pick: CompletePick): void;
   onClose(): void;
-}>(function ChatComplete({ trigger, bot, typed, listId, onActive, onPick, onClose }, ref) {
+}>(function ChatComplete({ trigger, bot, typed, listId, onActive, onPick, onClose, initialFilter }, ref) {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const room = useRoom(box);
   const rowId = useId();
   const command = trigger.kind === "command";
-  const [filter, setFilter] = useState<ChatCommandKind | null>(null);
+  const [filter, setFilter] = useState<ChatCommandKind | null>(initialFilter ?? null);
   const [at, setAt] = useState(0);
   const { query } = trigger;
 
@@ -168,7 +169,7 @@ export const ChatComplete = forwardRef<CompleteHandle, {
       if (!plain) return false;
       if (active.folder && (event.key === "Tab" || event.key === "ArrowRight")) { enter(active); return true; }
       if (event.key === "Tab") { pick(active); return true; }
-      if (event.key === "Enter" && !touchScreen) { if (typed() && active.pick.kind === "command" && active.pick.item.name === query && !active.off) return false; pick(active); return true; }
+      if (event.key === "Enter" && !touchScreen) { if (typed() && active.pick.kind === "command" && (active.pick.item.name === query || active.pick.item.aliases?.includes(query)) && !active.off) return false; pick(active); return true; }
       return false;
     },
   }));

@@ -1160,7 +1160,7 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await expect(popover.locator(".chat-complete-section").first()).toHaveText("최근에 쓴 것");
   await expect(active).toContainText("/회의록");
   await input.press("ArrowUp");
-  await expect(active).toContainText("/security-review");
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
   await input.press("ArrowDown");
   await expect(active).toContainText("/회의록");
   await input.pressSequentially("pd");

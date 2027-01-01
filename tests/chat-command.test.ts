@@ -7,6 +7,8 @@ import { antigravityCommands, applyChatCommands, BotCommands, claudeCommands, cl
 import { fileScore, findBotFiles, forgetBotFiles } from "../src/bots/native/files";
 import { absoluteQuery, commandSections, folderToken, insertToken, listingHits, matchRange, recentCommands, rememberCommand, withoutMention } from "../src/web/lib/chat-complete";
 import { cleanup as remove, temporary as fresh } from "./helpers";
+import { chatBuiltin, chatBuiltins } from "@relay/core";
+import { commandTune } from "../src/web/lib/chat-tune";
 
 const made: string[] = [];
 const temporary = () => { const dir = fresh(); made.push(dir); return dir; };
@@ -147,9 +149,10 @@ describe("에이전트마다의 스킬 목록", () => {
       const commands = new BotCommands({ userHome: home });
       const bot = botOf({ engine: "codex" });
       const view = await commands.view(bot, cli, home);
-      expect(view.items.map(item => item.name)).toEqual(["doc", "inspect", "imagegen", "mcp:docs", "goal"]);
+      expect(view.items.filter(item => item.kind !== "command").map(item => item.name)).toEqual(["doc", "inspect", "imagegen", "mcp:docs"]);
+      expect(view.items.filter(item => item.kind === "command").map(item => item.name)).toEqual(expect.arrayContaining(["goal", "compact", "persistent", "plan", "review"]));
       expect(JSON.stringify(view)).not.toContain("private-value");
-      expect((await commands.view({ ...bot, level: "work" }, cli, home)).items.map(item => item.name)).toEqual(["doc", "imagegen", "goal"]);
+      expect((await commands.view({ ...bot, level: "work" }, cli, home)).items.filter(item => item.kind !== "command").map(item => item.name)).toEqual(["doc", "imagegen"]);
     });
 
     test("목록은 봇마다 잠깐 붙들고, 봇 설정이 바뀌거나 시간이 지나면 다시 읽는다", async () => {
@@ -159,7 +162,8 @@ describe("에이전트마다의 스킬 목록", () => {
       ]; } });
       const cli = { path: "claude" };
       const first = await commands.view(botOf(), cli, "C:/home");
-      expect(first.items.map((item) => item.name)).toEqual(["a", "b", "compact"]);
+      expect(first.items.filter(item => item.kind === "skill").map(item => item.name)).toEqual(["a", "b"]);
+      expect(first.items.filter(item => item.name === "compact")).toHaveLength(1);
       expect(JSON.stringify(first)).not.toContain("secret");
       await commands.view(botOf(), cli, "C:/home");
       expect(reads).toBe(1);
@@ -234,6 +238,36 @@ describe("봇에게 보낼 글", () => {
 
   test("모르는 이름이나 그냥 글은 바꾸지 않는다", () => {
     for (const said of ["/모름 해줘", "src/pdf 파일", "그냥 글"]) expect(applyChatCommands("claude", said, said, items)).toEqual({ text: said, again: said });
+  });
+});
+
+describe("에이전트 내장 명령", () => {
+  test("명령은 문장 맨 앞에서만, 별칭은 해당 에이전트에서만 쓴다", () => {
+    expect(chatBuiltin("codex", "/persistant 할 일")).toEqual({ name: "persistent", argument: "할 일" });
+    for (const value of ["예시 /persistent", "/persistent로", "/persistent/file", "/persistent.txt", "`/persistent`"]) expect(chatBuiltin("codex", value)).toBeNull();
+    for (const engine of ["claude", "antigravity"] as const) {
+      expect(chatBuiltin(engine, "/persistent")).toBeNull();
+      expect(chatBuiltin(engine, "/model")).toMatchObject({ name: "model" });
+      expect(applyChatCommands(engine, "/plan 정리", "/plan 정리", chatBuiltins(engine)).again).toBe("/plan 정리");
+    }
+    const cli = [{ kind: "command" as const, name: "code-review", aliases: ["review"], description: "" }];
+    expect(applyChatCommands("claude", "안내\n/review", "/review", cli).promptCommand).toBe("code-review");
+    expect(applyChatCommands("claude", "예시 /review", "예시 /review", cli).promptCommand).toBeUndefined();
+    expect(applyChatCommands("antigravity", "/grill-me 검토", "/grill-me 검토", chatBuiltins("antigravity")).promptCommand).toBe("grill-me");
+    expect(applyChatCommands("codex", "/diff", "/diff", chatBuiltins("codex")).again).toContain("스테이징");
+  });
+  test("지속 모드는 지원 모델을 확인하고 이전 강도를 복원한다", () => {
+    const bot = botOf({ engine: "codex", model: "basic" });
+    const listed = { engine: "codex" as const, models: [{ id: "pro", label: "Pro", efforts: ["high" as const, "persistent" as const] }, { id: "basic", label: "Basic", efforts: ["high" as const] }], base: { efforts: ["high" as const] } };
+    const current = { model: "pro", effort: "high" as const };
+    const on = { ...current, effort: "persistent" as const };
+    expect(commandTune("persistent", "", bot, current, listed)).toMatchObject({ tune: on });
+    expect(commandTune("persistent", "할 일", bot, on, listed)).toEqual({ tune: on, task: "할 일" });
+    expect(commandTune("persistent", "", bot, on, listed, "high")).toEqual({ tune: current });
+    expect(commandTune("persistent", "", bot, { model: null, effort: null }, listed)).toMatchObject({ pick: "persistent" });
+    expect(commandTune("persistent", "on", bot, current, undefined)).toHaveProperty("error");
+    expect(commandTune("model", "basic --reasoning=persistent", bot, current, listed)).toHaveProperty("error");
+    expect(commandTune("model", "pro --reasoning=persistent", bot, current, listed)).toEqual({ tune: on });
   });
 });
 

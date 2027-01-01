@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "3.45.5",
+  "version": "3.46.0",
   "private": true,
   "workspaces": [
     "packages/*",

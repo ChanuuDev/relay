@@ -1,7 +1,7 @@
 import { closeSync, openSync, readdirSync, readFileSync, readSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { chatCommandName, chatCommandTokens, NATIVE_BOT_ENGINE_LABELS, nativeBotMcpServers, parseNativeBotInput, type ChatCommand, type ChatCommandsResponse, type NativeBot, type NativeBotEngine } from "@relay/core";
+import { chatBuiltin, chatBuiltins, chatCommandName, chatCommandTokens, NATIVE_BOT_ENGINE_LABELS, nativeBotMcpServers, parseNativeBotInput, type ChatCommand, type ChatCommandsResponse, type NativeBot, type NativeBotEngine } from "@relay/core";
 import { RelayError } from "../../errors";
 import { ask, CLAUDE_ASK, isRecord, jsonLine, type EngineCli } from "./ask";
 import { BOT_ENGINES } from "./engines";
@@ -44,6 +44,11 @@ const CLAUDE_COMMANDS: Record<string, string> = {
   init: "프로젝트를 살펴보고 안내 문서(CLAUDE.md)를 만듭니다",
   "code-review": "바뀐 코드를 검토해 버그와 고칠 점을 찾습니다",
   "security-review": "바뀐 코드의 보안 문제를 검토합니다",
+  debug: "문제가 생긴 원인을 조사합니다",
+  insights: "최근 Claude Code 사용 흐름을 분석합니다",
+  "workflow-authoring": "반복 작업을 위한 워크플로를 작성합니다",
+  "plugin-authoring": "Claude Code 플러그인 작성을 돕습니다",
+  "run-skill-generator": "실행 방법을 정리한 스킬을 만듭니다",
   simplify: "바뀐 코드를 더 간결하게 다듬습니다",
   verify: "고친 것이 실제로 동작하는지 확인합니다",
   run: "프로젝트의 앱을 띄워 봅니다",
@@ -323,7 +328,8 @@ export class BotCommands {
     const env = this.options.accountEnv?.(bot.engine);
     const found = cli.path ? await (this.options.readCommands ? this.options.readCommands(bot, cli, home) : listed(bot, cli, home, env)).catch(() => null) : null;
     const extra = bot.engine === "claude" ? claudeMcp(bot, user) : [...(bot.engine === "antigravity" ? antigravityCommands(bot, user) : []), goalItem()];
-    return { items: arranged([...(found ?? []), ...extra]), failed: found === null };
+    const builtins = chatBuiltins(bot.engine);
+    return { items: arranged([...builtins, ...(found ?? []), ...extra]), failed: found === null };
   }
 
   private entry(bot: NativeBot, cli: EngineCli, home: string): Promise<Read> {
@@ -353,20 +359,29 @@ export class BotCommands {
 
 const NOTE_HEAD = "[커맨드 — Relay Chat]";
 
+// 터미널에서 요청문을 만들어 주는 명령도 봇 지침과 첨부, 사용자가 쓴 구체적인 조건을 유지한다.
+const CODEX_REQUESTS: Record<string, string> = {
+  init: "지정된 프로젝트를 확인해 AGENTS.md를 작성합니다. 기존 지침이 있으면 보존하고 필요한 보완점을 제안합니다. 대상이 불분명하면 먼저 묻습니다.",
+  recap: "지금까지 나눈 대화의 핵심 결정, 진행 상황과 남은 일을 간추립니다. 작업을 새로 시작하지 않습니다.",
+  diff: "대상 저장소에서 스테이징한 변경, 아직 스테이징하지 않은 변경과 새 파일을 읽기 전용으로 확인해 차이를 보여 줍니다. 비밀값은 가립니다.",
+  pwd: "현재 실행 중인 작업 디렉토리를 확인해 경로만 답합니다.",
+  review: "지정한 대상이나 현재 프로젝트의 미커밋 변경을 검토해 결함과 근거를 파일과 줄 번호로 보고합니다. 파일은 수정하지 않습니다.",
+};
+
 function noteLine(engine: NativeBotEngine, item: BotCommand): string | null {
   if (item.origin === "Inventory" && item.kind === "skill")
     return `- /${item.name}: relay inventory skill ${item.name}으로 이번 실행의 사본을 읽고 그 지침대로 합니다.`;
   if (item.origin === "Inventory" && item.kind === "mcp")
     return `- /${item.name}: 인벤토리의 ${item.name.slice(4)} MCP 도구를 씁니다. 같은 이름의 개인 설정은 사용하지 않습니다.`;
   if (item.kind === "mcp") { const name = item.name.replace(/^mcp:/, ""); return `- /${item.name}: 「${name}」 MCP 서버의 도구를 써서 합니다.`; }
-  if (item.kind === "command" && BARE.has(item.name)) return null;
+  if (item.kind === "command" && item.name !== GOAL.name) return null;
   if (item.kind === "command" && item.name === GOAL.name) return `- /goal: 이 말에서 /goal 뒤에 적은 것을 목표로 삼습니다. ${engine === "codex" ? "create_goal 도구가 있으면 그것으로 목표를 만들고, " : ""}목표를 이룰 때까지 다음 할 일을 스스로 정해 멈추지 않고 이어서 합니다. 이루었는지 직접 확인한 뒤에만 답을 마치고${engine === "codex" ? "(update_goal 도구가 있으면 목표를 끝냄으로 바꿉니다)" : ""}, 사람의 결정이 꼭 필요할 때만 멈춰 무엇이 필요한지 적습니다.`;
   if (engine === "claude") return `- /${item.name}: Skill 도구로 「${item.name}」 스킬을 불러 그 지침대로 합니다.`;
   return `- /${item.name}: 「${item.name}」 스킬의 지침${item.file ? `(${item.file})` : ""}을 읽고 그대로 합니다.`;
 }
 
 /** 봇에게 보낼 글. again은 글 앞에 다른 것이 붙을 때(새 세션에 앞선 대화를 실을 때, 도는 중에 말을 더할 때) 쓸 글이다. */
-export type CommandText = { text: string; again: string; control?: boolean };
+export type CommandText = { text: string; again: string; control?: boolean; promptCommand?: string };
 
 /**
  * 사용자의 말(said)에 든 `/스킬`을 그 에이전트가 알아듣는 글로 바꾼다. composed는 말에 머리말과 첨부 줄을 붙인 글이다.
@@ -386,6 +401,8 @@ export function applyChatCommands(engine: NativeBotEngine, composed: string, sai
     for (const { start, end, item } of [...used].reverse()) if (item.kind === "skill" && item.origin !== "Inventory") text = `${text.slice(0, start)}$${item.name}${text.slice(end)}`;
     const notes = new Set(used.filter(({ item }) => item.origin === "Inventory" || (item.kind === "command" && item.name === GOAL.name))
       .map(({ item }) => noteLine(engine, item)));
+    const command = chatBuiltin(engine, said);
+    if (command && CODEX_REQUESTS[command.name]) notes.add(`- /${command.name}: ${CODEX_REQUESTS[command.name]}`);
     const whole = `${composed.replace(said, () => text)}${notes.size ? `\n\n${NOTE_HEAD}\n${[...notes].join("\n")}` : ""}`;
     return { text: whole, again: whole };
   }
@@ -401,5 +418,13 @@ export function applyChatCommands(engine: NativeBotEngine, composed: string, sai
     const lines = [...new Set(list.map(({ item }) => noteLine(engine, item)).filter((line): line is string => line !== null))];
     return lines.length ? `${composed}\n\n${[NOTE_HEAD, ...lines].join("\n")}` : composed;
   };
+  // 봇 지침·인벤토리를 붙인 뒤에도 CLI의 요청형 명령은 첫 단어여야 한다.
+  const prompt = first.start === 0 && first.item.kind === "command" && /^(?:\s|$)/.test(said.slice(first.end))
+    && (engine === "claude" && Object.hasOwn(CLAUDE_COMMANDS, first.item.name) && !goal && !BARE.has(first.item.name)
+      || engine === "antigravity" && ["grill-me", "browser", "swarm"].includes(first.item.name));
+  if (prompt) {
+    const text = noted(used.slice(1));
+    return { text, again: text, promptCommand: first.item.name };
+  }
   return { text: noted(direct ? used.slice(1) : used), again: noted(used) };
 }

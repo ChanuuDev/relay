@@ -69,7 +69,7 @@ export function nativeBotEngineNote(engine: NativeBotEngine, level: NativeBotLev
 }
 
 /** 추론 강도. 모델마다 받는 값이 달라, 화면은 그 모델이 받는 것만 보인다. */
-export const NATIVE_BOT_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
+export const NATIVE_BOT_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"] as const;
 export type NativeBotEffort = (typeof NATIVE_BOT_EFFORTS)[number];
 
 /** 추론 강도 하나. 비어 있으면 null(정하지 않음)이다. */

@@ -152,7 +152,9 @@ describe("내장 봇 API", () => {
     expect(response.status).toBe(200);
     const text = await response.text();
     const listed = JSON.parse(text) as ChatCommandsResponse;
-    expect(listed.items.map(({ kind, name, off }) => [kind, name, off ?? false])).toEqual([["skill", "pdf", false], ["mcp", "mcp:docs", false], ["command", "compact", false]]);
+    expect(listed.items.filter(item => item.kind !== "command").map(({ kind, name, off }) => [kind, name, off ?? false])).toEqual([["skill", "pdf", false], ["mcp", "mcp:docs", false]]);
+    expect(listed.items.filter(item => item.kind === "command").map(item => item.name)).toEqual(expect.arrayContaining(["compact", "model", "plan"]));
+    expect(listed.items.some(item => item.name === "persistent")).toBe(false);
     // 지침 파일의 자리나 MCP 서버의 설정은 내보내지 않는다.
     for (const hidden of ["SKILL.md", secret, "docs-server"]) expect(text).not.toContain(hidden);
 
@@ -169,7 +171,7 @@ describe("내장 봇 API", () => {
     expect((await call("GET", `${at}/commands?q=1`)).status).toBe(400);
     // 한 채팅에서 다른 에이전트를 고르면 그 에이전트의 목록을 묻는다. 봇의 MCP 서버는 원래 에이전트의 것이라 나오지 않는다.
     const codex = await (await call("GET", `${at}/commands?engine=codex`)).json() as ChatCommandsResponse;
-    expect(codex.items.map((item) => item.name)).toEqual(["pdf", "compact", "goal"]);
+    expect(codex.items.map((item) => item.name)).toEqual(expect.arrayContaining(["pdf", "compact", "goal", "persistent"]));
     expect((await call("GET", `${at}/commands?engine=gpt`)).status).toBe(400);
     // 읽기 수준의 봇은 MCP 서버를 쓰지 않는다.
     const reader = await create({ name: "읽는 봇", level: "read" });

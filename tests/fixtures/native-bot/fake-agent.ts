@@ -234,7 +234,7 @@ const added = args.filter((_, index) => args[index - 1] === "--add-dir").join("|
 const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [add-dir:${added}] [sources:${value("--setting-sources") ?? "all"}] [md:${process.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD ?? "0"}] [note:${value("--append-system-prompt") ? "yes" : "no"}]` : "";
 // `#count`: 요청마다 받은 답의 수를 답에 적는다(한 요청에 답은 한 번만 와야 한다).
 const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
-const heard = heardOf(words.join(" + ")) + where + answered + counted;
+const heard = heardOf(words.join(" + ")) + where + answered + counted + (words.join("").includes("#plancheck") ? ` [${value("--permission-mode")}/${value("--model")}/${value("--effort")}]` : "");
 const result = said.includes("[Relay Git] 커밋 메시지 생성") ? JSON.stringify({ message: "계산식 변경 이유를 주석으로 설명" })
   : said.includes("[Relay Git] 스마트 푸시 검토") ? JSON.stringify({ push: true, reason: "문서 변경과 로컬 커밋을 확인했습니다." })
   : said.includes("[Relay Git] 자동 병합 검토") ? JSON.stringify({ merge: true, reason: "서로 다른 파일을 고쳤습니다." }) : `받은 말: ${heard}`;

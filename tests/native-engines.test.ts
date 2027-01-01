@@ -21,6 +21,19 @@ const feed = (reduce: (state: EngineState, line: string) => void, state: EngineS
   return state;
 };
 
+test("플랜과 요청형 명령은 실제 CLI 인자와 첫 단어로 전달한다", () => {
+  const turn = { bot: bot({ engine: "claude", level: "full" }), home: "C:/bot", title: "", text: "지침\n[현재 요청]\n계획", ask: false, question: true, files, sessionId: SESSION, resume: false, attachments: [] };
+  const claude = BOT_ENGINES.claude.command({ ...turn, mode: "plan" });
+  expect(claude.args[claude.args.indexOf("--permission-mode") + 1]).toBe("plan");
+  const review = BOT_ENGINES.claude.command({ ...turn, promptCommand: "code-review" });
+  expect(JSON.parse(review.stdin).message.content[0].text).toBe("/code-review " + turn.text);
+  const agy = BOT_ENGINES.antigravity.command({ ...turn, bot: bot({ engine: "antigravity", level: "full" }), mode: "plan" });
+  expect(agy.args[agy.args.indexOf("--mode") + 1]).toBe("plan");
+  expect(agy.args).not.toContain("--dangerously-skip-permissions");
+  const pro = codexModels({ models: [{ slug: "pro", supported_reasoning_levels: [{ effort: "persistent" }] }] });
+  expect(pro?.models[0]?.efforts).toEqual(["persistent"]);
+});
+
 describe("Codex 엔진", () => {
   test("app-server에서 같은 세션과 첨부를 넘기고 권한을 고정한다", () => {
     const command = (level: NativeBot["level"]) => codexCommand({
