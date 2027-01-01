@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 /*
  * 시험 환경의 기본 봇. 에이전트 CLI 넷의 줄 모양으로 답하지만 모델을 부르지 않고 바깥으로 아무것도 보내지 않으며 파일도 고치지 않는다.
  * 채팅·예약·승인·질문·실패의 화면과 저장 흐름을 계정과 사용량 없이 보려고 쓴다. 보낸 말에 아래 낱말이 있으면 그 장면이 된다.
- *   #실패 오류로 끝낸다 · #천천히 30초 동안 작업한다 · #승인 명령의 허락을 묻는다(Claude) · #질문 사람에게 묻는다(Claude)
+ *   #실패 오류로 끝낸다 · #천천히 30초 동안 작업한다 · #승인 명령의 허락을 묻는다(Claude) · #질문 사람에게 묻는다(Claude) · #그림 첨부 이미지 확인(Codex)
  */
 
 const MODEL = "relay-trial";
@@ -76,6 +76,11 @@ async function codex() {
       emit({ id, result: { turn: { id: turnId } } });
       const own = turnId;
       void (async () => {
+        if (last(said).includes("#그림")) {
+          for (const [index, input] of params.input.entries()) if (input.type === "localImage") {
+            emit({ method: "item/completed", params: { threadId, turnId: own, item: { id: `view-${index}`, type: "imageView", path: input.path } } });
+          }
+        }
         if (what === "천천히") await sleep(LONG_MS);
         const plan = params?.collaborationMode?.mode === "plan";
         const persistent = (params?.effort ?? params?.collaborationMode?.settings?.reasoning_effort) === "persistent";

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -9,6 +9,7 @@ import { acpInput, antigravityAcp, type AcpInput } from "../src/bots/native/anti
 import { antigravityAcpArguments, antigravityEngine, reduceAntigravity } from "../src/bots/native/antigravity.engine";
 import { AskDesk } from "../src/bots/native/asks";
 import { activityOf, createEngineState } from "../src/bots/native/progress";
+import { ToolImages } from "../src/bots/native/tool-images";
 import { BotRunner, type BotRunnerOptions } from "../src/bots/native/runner";
 import { killTree, readPids, type RunSpec } from "../src/bots/native/shim";
 import { NativeBotStore, type BotRun } from "../src/bots/native/store";
@@ -29,7 +30,7 @@ const CONFIG = [
 const COLOR = { q1: { type: "string", title: "어느 색으로 할까요?", oneOf: [{ const: "1", title: "파랑" }, { const: "2", title: "빨강" }] }, q1_other: { type: "string", title: "Other" } };
 
 /** 브리지 하나를 가짜 표준 입출력에 잇는다. sent는 브리지가 CLI에 쓴 줄, emitted는 일지에 적은 줄이다. */
-function harness(input: Partial<AcpInput> = {}, sealLines: string[] = [], question = true) {
+function harness(input: Partial<AcpInput> = {}, sealLines: string[] = [], question = true, images?: ToolImages) {
   const stdin = new PassThrough(), stdout = new PassThrough();
   const sent: Json[] = [], emitted: Json[] = [], notes: string[] = [];
   let sealCalls = 0, done = 0, carry = "";
@@ -42,6 +43,7 @@ function harness(input: Partial<AcpInput> = {}, sealLines: string[] = [], questi
   const emit = (event: Json) => { emitted.push(event); };
   const desk = new AskDesk({ emit, approvalMs: 60_000, questionMs: 60_000, deadline: null });
   const bridge = antigravityAcp({
+    images,
     stdin, stdout, first: acpInput({ sessionId: null, cwd: "C:/bot", model: null, effort: null, text: "첫 말", ...input }), emit,
     seal: () => { sealCalls += 1; return sealLines; },
     asks: { desk, policy: { permission: false, question, fallback: "allow", rules: false, approvalMs: 60_000, questionMs: 60_000 } },
@@ -65,6 +67,27 @@ function harness(input: Partial<AcpInput> = {}, sealLines: string[] = [], questi
 }
 
 describe("agy acp 브리지: 세션을 열고 일지로 옮긴다", () => {
+  test("이미지 확인 · 결과가 먼저 와도 성공한 그림의 ID만 일지에 적는다", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "relay-acp-images-"));
+    const h = harness({}, [], true, new ToolImages(dir, "test"));
+    try {
+      await h.open();
+      const data = readFileSync(path.join(import.meta.dir, "../src/web/public/icons/calendar.png")).toString("base64");
+      for (const status of ["completed", "failed"]) {
+        const toolCallId = "image-" + status;
+        h.update({ sessionUpdate: "tool_call", name: "screenshot", toolCallId, status: "in_progress" });
+        h.update({ sessionUpdate: "tool_call_update", toolCallId, content: [{ type: "content", content: { type: "image", data } }] });
+        h.update({ sessionUpdate: "tool_call_update", toolCallId, status });
+      }
+      await h.tick();
+      expect(h.reduced().steps).toEqual([
+        { kind: "tool", name: "screenshot", state: "done", images: [expect.stringMatching(/^[a-f0-9]{32}$/)] },
+        { kind: "tool", name: "screenshot", state: "failed" },
+      ]);
+      expect(JSON.stringify(h.emitted)).not.toContain(data);
+    } finally { h.bridge.stop(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
   test("새 세션을 열어 받은 ID를 적고, 글·도구·사용량을 기존 리듀서가 읽는 줄로 옮긴 뒤 결과를 한 번만 적는다", async () => {
     const h = harness();
     expect(h.sent[0]).toMatchObject({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: { elicitation: { form: {} } } } });

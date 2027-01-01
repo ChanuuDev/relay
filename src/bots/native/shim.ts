@@ -1,4 +1,5 @@
 import { antigravityAcp, type AcpOutcome } from "./antigravity-acp";
+import { workerImages } from "./tool-images";
 import { prepareAgentHome, type AgentHome } from "./agent-homes";
 import { unconsumedSteeringCount } from "./antigravity-live";
 import { AskDesk, parseAnswerLine, type RunAsks } from "./asks";
@@ -323,7 +324,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
         clearInterval(timer);
         try { renameSync(file, closedControl(file)); } catch { /* 이미 닫혔다 */ }
         return tail.read(closedControl(file));
-      }, desk && spec.asks ? { desk, policy: spec.asks } : undefined);
+      }, desk && spec.asks ? { desk, policy: spec.asks } : undefined, undefined, workerImages());
       // 답(`relay_answer`)은 물음의 장부에 주고, 나머지 줄만 더한 말로 넘긴다.
       const feed = (lines: string[]) => forward(desk ? lines.filter((line) => { const answer = parseAnswerLine(line); if (answer) desk.answer(answer); return !answer; }) : lines);
       const timer = setInterval(() => feed(tail.read(file)), FEED_MS);
@@ -333,6 +334,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       const tail = new LineTail();
       let exitTimer: ReturnType<typeof setTimeout> | null = null;
       const bridge = antigravityAcp({
+        images: workerImages(),
         stdin: child.stdin, stdout: child.stdout, first: readFileSync(path.join(dir, attempt.stdin), "utf8"),
         emit: (event) => { touch(); journal(JSON.stringify(event)); },
         seal: () => { clearInterval(timer); try { renameSync(file, closedControl(file)); } catch { /* 이미 닫혔다 */ } return tail.read(closedControl(file)); },
@@ -453,7 +455,7 @@ function runWarmTurn(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: 
     }, desk && spec.asks ? { desk, policy: spec.asks } : undefined, {
       ...(session ? { opened: session.kept } : {}),
       onKeep: (kept) => finish({ code: 0, timedOut: null, session: { child, kept, sink, args: session?.args ?? attempt.args } }),
-    });
+    }, workerImages());
     // 답(`relay_answer`)은 물음의 장부에 주고, 나머지 줄만 더한 말로 넘긴다.
     const feed = (lines: string[]) => forward(desk ? lines.filter((line) => { const answer = parseAnswerLine(line); if (answer) desk.answer(answer); return !answer; }) : lines);
     if (!done) feedTimer = setInterval(() => feed(tail.read(file)), FEED_MS);

@@ -43,7 +43,7 @@ function parseSteer(line: string): SteerPayload | null {
  * - `item/tool/requestUserInput`: 에이전트의 질문. 단일 선택 한 문항만 연다. 비밀 문항과 그 밖의 꼴은 열지 않고 빈 답으로 닫는다.
  * 파일 변경과 추가 권한의 승인은 거절로 답한다.
  */
-export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks, keep?: CodexKeep) {
+export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks, keep?: CodexKeep, images?: import("./tool-images").ToolImages) {
   const { thread, input, effort, inventory, compact, mode } = JSON.parse(first) as { thread: Json; input: Json[]; effort?: string; inventory?: import("./inventory-run").Checks; compact?: boolean; mode?: "plan" | "review" };
   const send = (message: Json) => stdin.write(JSON.stringify(message) + "\n");
   const opened = keep?.opened;
@@ -298,9 +298,19 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
         }
         if (compact && method === "item/completed" && item.type === "contextCompaction") compacted = true;
         if (method === "item/completed" && item.type === "agentMessage" && item.delivery === "async" && askAsync(item)) return;
+        const completed = method === "item/completed";
+        const result = isRecord(item.result) ? item.result : null;
+        const content = item.type === "mcpToolCall" ? result?.content : item.type === "functionCallOutput" ? item.output
+          : item.type === "dynamicToolCall" ? item.contentItems : null;
+        const ids = completed && item.status !== "failed" && item.success !== false && !item.error && result?.isError !== true && Array.isArray(content)
+          ? images?.blocks(content) : undefined;
+        if (item.type === "imageView" || (ids?.length && item.type !== "mcpToolCall")) {
+          if (completed) emit({ type: "item.completed", item: { type: "image_view", id: item.id, path: item.type === "imageView" ? item.path : undefined, status: item.status, image_ids: ids } });
+          return;
+        }
         const types: Record<string, string> = { agentMessage: "agent_message", commandExecution: "command_execution", fileChange: "file_change", mcpToolCall: "mcp_tool_call", webSearch: "web_search" };
         const type = types[String(item.type)];
-        if (type) emit({ type: method.replace("/", "."), item: { id: item.id, type, text: item.text, command: item.command, status: item.status, exit_code: item.exitCode, server: item.server, tool: item.tool, changes: Array.isArray(item.changes) ? item.changes.filter(isRecord).map(c => ({ path: c.path, kind: isRecord(c.kind) ? c.kind.type : c.kind })) : undefined } });
+        if (type) emit({ type: method.replace("/", "."), item: { id: item.id, type, text: item.text, command: item.command, status: item.status, exit_code: item.exitCode, server: item.server, tool: item.tool, ...(ids?.length ? { image_ids: ids } : {}), changes: Array.isArray(item.changes) ? item.changes.filter(isRecord).map(c => ({ path: c.path, kind: isRecord(c.kind) ? c.kind.type : c.kind })) : undefined } });
       }
     }
   };

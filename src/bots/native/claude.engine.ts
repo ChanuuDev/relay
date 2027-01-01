@@ -3,7 +3,7 @@ import { isChatNoReply, nativeBotMcpServers, type ChatAttachment, type NativeBot
 import type { BotEngine } from "./engines";
 import { botPermissions, QUESTION_TOOL, rulePath, suggestRule } from "./permissions";
 import { agentOf, appendStep, finishDelegation, reduceChild, startDelegation } from "./subagents";
-import { clip, deny, isRecord, missSteer, numberOf, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineAsk, type EngineState } from "./progress";
+import { clip, deny, endTool, isRecord, missSteer, numberOf, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineAsk, type EngineState } from "./progress";
 
 /**
  * Claude Code 엔진: 봇의 한 차례를 `claude -p --output-format stream-json`으로 돌린다.
@@ -295,10 +295,9 @@ export function reduceLine(state: EngineState, line: string): void {
     }
     for (const block of content) {
       if (!isRecord(block) || block.type !== "tool_result") continue;
-      const known = state.byTool.get(textOf(block.tool_use_id) ?? "");
       finishDelegation(state, block, event.tool_use_result);
       if (progress.asks.length) progress.asks = progress.asks.filter((item) => item.toolUseId !== block.tool_use_id);
-      if (known && known.step.state === "running") known.step.state = block.is_error === true ? "failed" : "done";
+      endTool(state, textOf(block.tool_use_id), block.is_error === true, { content: block.content });
     }
     return;
   }

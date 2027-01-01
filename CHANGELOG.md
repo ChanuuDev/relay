@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.47.0 (2027-01-01)
+
+- 채팅에서 Codex·Claude Code·Antigravity가 확인한 이미지를 진행 과정에 모아 보여 줍니다. 묶음을 접거나 펼치고, 썸네일을 눌러 크게 볼 수 있습니다.
+
 ## 3.46.0 (2027-01-01)
 
 - 채팅에서 `/`를 입력하면 Codex·Claude Code·Antigravity별 명령을 골라 모델과 추론 강도를 바꾸고, 상태를 보거나 플랜 모드로 요청할 수 있습니다.

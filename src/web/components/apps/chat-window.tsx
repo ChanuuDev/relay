@@ -40,6 +40,7 @@ import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-c
 import { SubagentBar, SubagentLink } from "./chat-subagents";
 import { BotSettingsDialog } from "./chat-bot-settings";
 import { ChatPictures } from "./chat-lightbox";
+import { useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { useMessageMenu } from "./chat-link-menu";
 import { useSoleHost } from "../../lib/sole-host";
 import { useChatPanel } from "../../lib/chat-panel";
@@ -730,12 +731,40 @@ function ActivitySteps({ steps: all, saved: kept, from: begin, since, deviceId }
   return <ol className="chat-steps" aria-label="진행 과정">
     {saved?.length ? <li className="chat-step">이전 버전에 남은 설명 · 질문과의 순서는 기록되지 않았습니다.</li> : null}
     {saved?.map((text, i) => <li key={`saved-${i}`} className="chat-step" data-kind="note"><StepNote text={text} deviceId={deviceId} /></li>)}
-    {runs.map((run) => run.kind === "tools"
+    {runs.map((run) => run.kind === "images"
+      ? <li key={run.key} className="chat-step" data-kind="images"><ViewedImages ids={run.ids} deviceId={deviceId} /></li>
+      : run.kind === "tools"
       ? <li key={run.key} className="chat-step" data-kind="tools"><ToolSteps items={run.items} /></li>
       : run.kind === "note"
         ? <li key={run.key} className="chat-step" data-kind="note"><StepNote text={run.text} deviceId={deviceId} /></li>
         : <li key={run.key} className="chat-step" data-kind="error">{run.text}</li>)}
   </ol>;
+}
+
+function ViewedImages({ ids, deviceId }: { ids: string[]; deviceId?: string }) {
+  return <details className="chat-tool-group chat-viewed" open>
+    <summary><ImageIcon aria-hidden="true" />이미지 {ids.length}개 확인함<ChevronDown aria-hidden="true" /></summary>
+    <div className="chat-viewed-list">
+      {ids.map((id, index) => <ViewedImage key={`${id}-${index}`} id={id} number={index + 1} deviceId={deviceId} />)}
+    </div>
+  </details>;
+}
+
+function ViewedImage({ id, number, deviceId }: { id: string; number: number; deviceId?: string }) {
+  const [failed, setFailed] = useState(false);
+  const src = `/api/v1/chats/uploads/${id}` + (deviceId ? `?device=${encodeURIComponent(deviceId)}` : "");
+  const picture = { src, name: `확인한 이미지 ${number}`, deviceId };
+  return <button type="button" className="chat-viewed-image" aria-label={`${picture.name} ${failed ? "다시 불러오기" : "크게 보기"}`}
+    data-tooltip={failed ? "다시 불러오기" : "크게 보기"}
+    onClick={() => failed ? setFailed(false) : useLightbox.getState().show(picture)}
+    onContextMenu={event => {
+      if (failed) return;
+      event.preventDefault();
+      event.stopPropagation();
+      useImageMenu.getState().open({ picture, x: event.clientX, y: event.clientY });
+    }}>
+    {failed ? <><RefreshCw size={15} aria-hidden="true" />다시 불러오기</> : <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />}
+  </button>;
 }
 
 /** 연속한 도구만 접는다. 새 걸음이 추가돼도 사용자가 펼친 묶음은 그대로 둔다. */

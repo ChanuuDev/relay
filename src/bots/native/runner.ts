@@ -9,11 +9,12 @@ import { selfCommand } from "../../web/control";
 import { trialRefusal } from "../../staging";
 import { answerLine, APPROVAL_MS, parseAnswerLine, QUESTION_MS, type RunAsks } from "./asks";
 import { InventoryChat } from "./inventory-chat";
+import { ToolImages } from "./tool-images";
 import { codexProfile } from "./agent-homes";
 import type { Environment } from "./inventory-scan";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
-import { turnsDirectory } from "./home";
+import { botHome, turnsDirectory } from "./home";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type ClosedAsk, type EngineAsk, type EngineState } from "./progress";
 import { BEAT_FILE, beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, PIDS_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotRunScope, type BotStorage } from "./store";
@@ -616,10 +617,10 @@ export class BotRunner {
 
   private attach(run: BotRun, spawnedAt: number | null = null): Live {
     const dir = this.dir(run);
-    let idleLimitMs = 0, managed = false;
-    try { const spec = readRunSpec(dir); idleLimitMs = Math.max(0, spec.idleLimitMs ?? 0); managed = Boolean(spec.asks); } catch { /* 실행 파일이 아직 없거나 지워졌다 */ }
+    let idleLimitMs = 0, managed = false, cwd: string | undefined;
+    try { const spec = readRunSpec(dir); cwd = spec.cwd; idleLimitMs = Math.max(0, spec.idleLimitMs ?? 0); managed = Boolean(spec.asks); } catch { /* 실행 파일이 아직 없거나 지워졌다 */ }
     const entry: Live = {
-      run, dir, bot: this.botEngine(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
+      run, dir, bot: this.botEngine(run), engine: this.engineFor(run, cwd), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
       spawnedAt, staleSince: null, finishedSince: null, contextAt: 0, accepted: run.accepted === true, idleLimitMs, managed,
     };
     // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다. 일지의 열림·닫힘과 줄 파일의 답을 견줘, 아직 답하지 않은 물음만 남긴다.
@@ -638,8 +639,16 @@ export class BotRunner {
     return BOT_ENGINES[this.settings(run)?.engine ?? "claude"];
   }
 
-  private engineFor(run: BotRun): EngineState {
-    return createEngineState({ timestampSteps: Boolean(run.scope?.room), suggestRules: this.settings(run)?.level === "work" });
+  private engineFor(run: BotRun, cwd?: string): EngineState {
+    const bot = this.settings(run);
+    const state = createEngineState({ timestampSteps: Boolean(run.scope?.room), suggestRules: bot?.level === "work" });
+    const directory = this.options.dataDirectory;
+    if (directory && run.threadId && bot && bot.engine !== "grok") {
+      const home = botHome(this.options.botsDirectory, run.botId);
+      const roots = bot.level === "full" ? undefined : [home, cwd ?? home, ...bot.projectPaths, path.join(directory, "chat-uploads")];
+      state.images = new ToolImages(directory, run.threadId, cwd ?? home, roots);
+    }
+    return state;
   }
 
   /**

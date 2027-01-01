@@ -1,5 +1,5 @@
 import { invalid } from "./errors.js";
-import type { ChatActivity, ChatAnswerInput, ChatAttachment } from "./chat.js";
+import { isChatUploadId, type ChatActivity, type ChatAnswerInput, type ChatAttachment } from "./chat.js";
 import { NATIVE_BOT_ENGINES, NATIVE_BOT_LEVELS, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel, type NativeBotRate } from "./native-bot.js";
 import { parseBotScheduleRoom, type BotSchedule } from "./bot-schedule.js";
 import type { ChatTargetOption } from "./chat-routing.js";
@@ -228,6 +228,14 @@ function parseActivity(value: unknown): ChatActivity | null {
         } else if (step.kind === "request" || step.kind === "note" || step.kind === "error") text(step.text, "서브에이전트 대화", 24_000);
         else invalid("서브에이전트의 기록 종류가 잘못되었습니다.");
       }
+    }
+  }
+  if (item.earlierImages !== undefined) {
+    const offset = integer(item.stepOffset, "activity.stepOffset");
+    for (const value of list(item.earlierImages, "activity.earlierImages", 128)) {
+      const view = record(value, "앞선 이미지 확인");
+      const ids = list(view.images, "이미지 ID", 16);
+      if (!ids.length || !ids.every(isChatUploadId) || integer(view.index, "이미지 순번") >= offset) invalid("이미지 확인 기록을 확인하세요.");
     }
   }
   if (item.earlierNotes !== undefined) {

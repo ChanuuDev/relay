@@ -40,6 +40,7 @@ export function plainCommand(command: string): string {
 /** 걸음으로 보일 일의 이름과 내용. 걸음이 아닌 것(생각·할 일 목록)은 null이다. */
 function toolOf(item: Record<string, unknown>): { name: string; input: Record<string, unknown> } | null {
   switch (item.type) {
+    case "image_view": return { name: "ViewImage", input: { file_path: item.path } };
     case "command_execution": return { name: "Bash", input: { command: plainCommand(textOf(item.command) ?? "") } };
     case "file_change": {
       const changes = Array.isArray(item.changes) ? item.changes.filter(isRecord) : [];
@@ -127,7 +128,7 @@ export function reduceCodex(state: EngineState, line: string): void {
       if (!completed) return;
       if (item.status === "declined") deny(state, id, tool.name, tool.input);
       const code = item.exit_code;
-      endTool(state, id, item.status === "failed" || (typeof code === "number" && code !== 0));
+      endTool(state, id, item.status === "failed" || (typeof code === "number" && code !== 0), { ids: item.image_ids });
       return;
     }
     case "turn.completed":

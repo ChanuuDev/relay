@@ -27,6 +27,7 @@ export const acpInput = (input: AcpInput): string => `${JSON.stringify(input)}\n
 export type AcpOutcome = "unopened" | "missing" | "failed" | null;
 
 export type AcpOptions = {
+  images?: import("./tool-images").ToolImages;
   stdin: Writable;
   stdout: Readable;
   /** 표준 입력 파일의 글(`acpInput`). */
@@ -99,7 +100,7 @@ export function antigravityAcp(options: AcpOptions): { forward: (lines: string[]
   /** 걸음의 번호. 글 한 덩이와 도구 호출 하나가 각각 걸음이다. */
   const steps = new Map<string, number>();
   const stepOf = (key: string) => { if (!steps.has(key)) steps.set(key, steps.size); return steps.get(key)!; };
-  const tools = new Map<string, { name: string; ended: boolean }>();
+  const tools = new Map<string, { name: string; ended: boolean; location?: string; pictures?: unknown[] }>();
   let message: { key: string; text: string } | null = null;
   let reply = "";
   /** CLI가 준 요청 번호로 화면의 물음을 찾는다. */
@@ -248,11 +249,20 @@ export function antigravityAcp(options: AcpOptions): { forward: (lines: string[]
       if (owner && owner.toLowerCase() !== sessionId.toLowerCase()) return;
       const known = tools.get(callId);
       const ended = event.status === "completed" || event.status === "failed";
-      if (known?.ended || (known && !ended)) return;
+      if (known?.ended) return;
+      const name = textOf(event.name) ?? known?.name ?? (event.kind === "read" ? "read_file" : "도구");
+      const location = (Array.isArray(event.locations) && isRecord(event.locations[0]) ? textOf(event.locations[0].path) : null) ?? known?.location;
+      // 결과 블록과 완료 알림이 따로 오기도 한다. 실패하면 보관하지 않는다.
+      const pictures = Array.isArray(event.content) ? event.content.filter(item => isRecord(item)
+        && (item.type === "image" || (item.type === "content" && isRecord(item.content) && item.content.type === "image"))).slice(0, 16) : [];
+      const content = pictures.length ? pictures : known?.pictures;
+      tools.set(callId, ended ? { name, ended } : { name, ended, location, pictures: content });
+      if (known && !ended) return;
       endMessage();
-      const name = textOf(event.name) ?? known?.name ?? "도구";
-      tools.set(callId, { name, ended });
-      step({ step_index: stepOf(`tool:${callId}`), state: ended ? (event.status === "failed" ? "ERROR" : "DONE") : "ACTIVE", step_type: "tool", tool_name: name, tool_info: { name, parameters: isRecord(event.rawInput) ? event.rawInput : {} } });
+      const parameters = { ...(location && name === "read_file" ? { Path: location } : {}), ...(isRecord(event.rawInput) ? event.rawInput : {}) };
+      const ids = event.status === "completed" ? options.images?.blocks(content) : undefined;
+      step({ step_index: stepOf(`tool:${callId}`), state: ended ? (event.status === "failed" ? "ERROR" : "DONE") : "ACTIVE", step_type: "tool", tool_name: name,
+        tool_info: { name, parameters }, ...(ids?.length ? { image_ids: ids } : {}) });
       // 답 없이 그 호출이 끝났다(CLI가 스스로 거뒀다). 그 물음은 더 답할 수 없다.
       if (ended && byCall.has(callId)) asks?.desk.withdrawTool(callId);
       return;

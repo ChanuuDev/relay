@@ -80,10 +80,11 @@ export const antigravityLine = (said: string): string =>
 /** 도구 이름과 값을 화면이 아는 것으로 옮긴다. */
 function toolOf(name: string, parameters: Record<string, unknown>): { name: string; input: Record<string, unknown> } {
   const pick = (...keys: string[]) => keys.map((key) => textOf(parameters[key])).find((value) => value !== null) ?? undefined;
-  const file = pick("Path", "AbsolutePath", "TargetFile");
+  const file = pick("Path", "AbsolutePath", "TargetFile", "file_path", "path", "ImagePath");
   switch (name) {
     case "run_command": return { name: "Bash", input: { command: pick("CommandLine") } };
     case "read_file": case "view_file": return { name: "Read", input: { file_path: file } };
+    case "view_image": case "read_image": return { name: "ViewImage", input: { file_path: file } };
     case "write_file": case "write_to_file": return { name: "Write", input: { file_path: file } };
     case "edit_file": case "replace_file_content": return { name: "Edit", input: { file_path: file } };
     case "list_dir": return { name: "LS", input: { path: pick("Path", "DirectoryPath") } };
@@ -157,7 +158,10 @@ export function reduceAntigravity(state: EngineState, line: string): void {
     const info = isRecord(step.tool_info) ? step.tool_info : {};
     const tool = toolOf(textOf(step.tool_name) ?? textOf(info.name) ?? "도구", isRecord(info.parameters) ? info.parameters : {});
     if (!state.byTool.has(id)) pushTool(state, id, tool.name, tool.input);
-    if (ended) endTool(state, id, step.state === "ERROR");
+    if (ended) endTool(state, id, step.state === "ERROR", {
+      ids: step.image_ids, content: info.content ?? step.content,
+      input: tool.input.file_path ? tool.input : undefined,
+    });
     return;
   }
 

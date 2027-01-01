@@ -1,6 +1,7 @@
 // 테스트용 가짜 에이전트 CLI. Claude Code의 stream-json 줄 모양을 흉내 내 천천히 쓴다.
 // 인자: --scenario <ok|slow|pulse|crash|missing|silent> [--resume <id> | --session-id <id>] [--delay <ms>]
 import { askedOf, heardOf } from "./heard";
+import { readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") { process.stdout.write("2.1.341 (Fake Code)\n"); process.exit(0); }
@@ -105,6 +106,11 @@ emit({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt:
 emit({ type: "assistant", message: { model: using, usage: { input_tokens: 2, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 4_998 }, content: [{ type: "text", text: "살펴보겠습니다." }] }, parent_tool_use_id: null });
 emit({ type: "assistant", message: { model: using, content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "C:/relay/demo/SOUL.md" } }] }, parent_tool_use_id: null });
 await sleep(delay);
+if (said.includes("#views")) {
+  const data = readFileSync(import.meta.dir + "/../../../src/web/public/icons/files.png").toString("base64");
+  emit({ type: "assistant", message: { content: [{ type: "tool_use", id: "image", name: "Read", input: { file_path: "files.png" } }] } });
+  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "image", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data } }] }] } });
+}
 if (said.includes("#edit")) {
   // `#edit`: 작업 폴더의 저장소에 `.git/fake-edit.json`(경로마다 새 글, 지울 파일은 null)이 놓이기를 기다려 그대로 고친다. 차례마다 바뀐 파일을 세는 시험에 쓴다.
   const { existsSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");

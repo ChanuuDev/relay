@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTranscript, chatUploadName, imageTypeOf, type ChatMessage, type ChatThread, type ChatUploadInput, type ChatUploadResponse } from "@relay/core";
+import { CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTranscript, chatUploadName, imageTypeOf, isChatUploadId, type ChatMessage, type ChatThread, type ChatUploadInput, type ChatUploadResponse } from "@relay/core";
 import { RelayError } from "../errors";
 
 const EXTENSIONS: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif" };
 const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, "");
+const VIEW_PREFIX = 16;
+const viewFolder = (threadId: string) => createHash("sha256").update(threadId).digest("hex").slice(0, VIEW_PREFIX);
 
 /** 채팅에 붙인 그림·파일과, 봇에게 파일로 건네는 긴 글·다른 채팅의 기록을 두는 폴더. 채팅의 원본이 어디 있든 이 파일들은 봇이 있는 PC에 둔다. */
 export class ChatUploads {
@@ -39,13 +41,29 @@ export class ChatUploads {
     return { schemaVersion: 1, id, name: input.name, path: file, size: bytes.length, type, image: Boolean(image) };
   }
 
-  /** 올린 파일 하나. 화면이 붙인 그림을 작게 보일 때 읽는다. */
+  /** 도구가 본 시점의 그림을 채팅별로 보관한다. 원본 경로나 이미지 본문은 진행 기록에 싣지 않는다. */
+  saveView(threadId: string, bytes: Buffer): string | null {
+    if (!threadId || bytes.length > MAX_CHAT_UPLOAD_BYTES || !imageTypeOf(bytes)) return null;
+    const folder = viewFolder(threadId);
+    const id = folder + createHash("sha256").update(bytes).digest("hex").slice(0, CHAT_UPLOAD_ID_LENGTH - folder.length);
+    const dir = path.join(this.directory, "views", folder), file = path.join(dir, id);
+    mkdirSync(dir, { recursive: true });
+    if (!existsSync(file)) writeFileSync(file, bytes, { flag: "wx" });
+    return id;
+  }
+
+  /** 올린 파일과 도구가 확인한 그림은 같은 기기별 조회 경로를 쓴다. */
   find(id: string): { path: string; type: string; image: boolean; size: number } | null {
+    if (!isChatUploadId(id)) return null;
     const directory = path.join(this.directory, id.slice(0, 2));
-    let name: string | undefined;
-    try { name = readdirSync(directory).find((entry) => entry.startsWith(`${id}-`)); } catch { return null; }
-    if (!name) return null;
-    const file = path.join(directory, name);
+    let file = path.join(this.directory, "views", id.slice(0, VIEW_PREFIX), id);
+    if (!existsSync(file)) {
+      try {
+        const name = readdirSync(directory).find((entry) => entry.startsWith(`${id}-`));
+        if (!name) return null;
+        file = path.join(directory, name);
+      } catch { return null; }
+    }
     try {
       const head = Buffer.alloc(32);
       const handle = openSync(file, "r");
@@ -83,5 +101,6 @@ export class ChatUploads {
   /** 지운 채팅의 긴 글과 대화 기록을 치운다. */
   dropThread(threadId: string): void {
     if (safe(threadId)) try { rmSync(this.messages(threadId), { recursive: true, force: true }); } catch { /* 위와 같다 */ }
+    if (threadId) try { rmSync(path.join(this.directory, "views", viewFolder(threadId)), { recursive: true, force: true }); } catch { /* 위와 같다 */ }
   }
 }

@@ -1,8 +1,8 @@
-import { chatStepsOf, type ChatActivity, type ChatMessage, type ChatRoomMessage, type ChatStep, type ChatStepState } from "@relay/core";
+import { chatStepsOf, isChatUploadId, type ChatActivity, type ChatMessage, type ChatRoomMessage, type ChatStep, type ChatStepState } from "@relay/core";
 
 export type ToolRun = { name: string; count: number; state?: ChatStepState; detail?: string };
 /** 함께 보이는 걸음 묶음. key는 묶음을 처음 그릴 때의 첫 걸음 번호, end는 묶음 다음 걸음의 번호다. */
-export type StepRun = { key: number; end: number } & ({ kind: "tools"; items: ToolRun[] } | { kind: "note"; text: string } | { kind: "error"; text: string });
+export type StepRun = { key: number; end: number } & ({ kind: "tools"; items: ToolRun[] } | { kind: "images"; ids: string[] } | { kind: "note"; text: string } | { kind: "error"; text: string });
 
 /**
  * 걸음을 보이는 묶음으로 바꾼다: 잇달아 쓴 도구는 한 줄에 모으고, 같은 도구를 같은 상태로 거듭 쓴 것은 횟수로 줄인다.
@@ -15,8 +15,20 @@ export function stepRuns(steps: readonly ChatStep[], from = 0, before: readonly 
     const at = step.index ?? from + index;
     if (step.kind !== "tool") { runs.push({ ...step, key: at, end: at + 1 }); continue; }
     let run = runs.at(-1);
+    const ids = step.state === "done" && Array.isArray(step.images) ? step.images.filter(isChatUploadId) : [];
+    // 실행 중인 도구 묶음 가운데 이미지가 생기면 뒤쪽은 새 묶음이다. 첫 묶음만 이전 키를 이어받는다.
+    const first = index === 0 ? before.find(old => old.key <= at && at < old.end) : undefined;
+    if (ids.length) {
+      if (run?.kind !== "images" || run.end !== at) {
+        run = { kind: "images", ids: [], key: first?.kind === "images" ? first.key : at, end: at };
+        runs.push(run);
+      }
+      run.ids.push(...ids);
+      run.end = at + 1;
+      continue;
+    }
     if (run?.kind !== "tools") {
-      run = { kind: "tools", items: [], key: before.find((old) => old.kind === "tools" && old.key <= at && at < old.end)?.key ?? at, end: at };
+      run = { kind: "tools", items: [], key: first?.kind === "tools" ? first.key : at, end: at };
       runs.push(run);
     }
     run.end = at + 1;

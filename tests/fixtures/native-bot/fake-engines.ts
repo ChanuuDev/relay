@@ -111,6 +111,17 @@ if (args[0] === "app-server") {
       if (said.includes("#stderr")) { process.stderr.write(`오류 출력 ${turns}\n`); await Bun.sleep(500); }
       item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
       item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
+      if (said.includes("#views")) {
+        const icon = (name: string) => readFileSync(import.meta.dir + "/../../../src/web/public/icons/" + name + ".png");
+        writeFileSync("chat.png", icon("chat"));
+        item({ type: "imageView", id: "view", path: cwd + "/chat.png" });
+        item({ type: "functionCallOutput", id: "output", name: "exec", output: [
+          { type: "input_text", text: "hidden result" },
+          { type: "input_image", image_url: "data:image/png;base64," + icon("calendar").toString("base64") },
+        ] });
+        item({ type: "mcpToolCall", id: "mcp", server: "browser", tool: "screenshot", status: "completed",
+          result: { content: [{ type: "image", data: icon("tasks").toString("base64"), mimeType: "image/png" }] } });
+      }
       const scene = /#(approve|input|asyncinput|secret|patch|perms|stray|resolved|policy)\b/.exec(said)?.[1];
       const after = () => setTimeout(finish, Number(process.env.FAKE_AGENT_AFTER ?? 0));
       const command = { kind: "command", reason: "샌드박스 밖에서 실행해야 합니다", command: "git push origin main", cwd, availableDecisions: ["accept", { acceptWithExecpolicyAmendment: { execpolicy_amendment: ["git", "push"] } }, "cancel"] };
@@ -321,6 +332,11 @@ if (value("--prompt-file")) {
   const tool = { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "C:\\relay\\demo\\SOUL.md" } } };
   step({ step_index: 1, state: "ACTIVE", step_type: "tool", ...tool });
   step({ step_index: 1, state: "DONE", step_type: "tool", ...tool });
+  if (said.includes("#views")) {
+    writeFileSync("board.png", readFileSync(import.meta.dir + "/../../../src/web/public/icons/board.png"));
+    step({ step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "view_file", tool_info: { parameters: { AbsolutePath: process.cwd() + "/board.png" } } });
+    step({ step_index: 2, state: "DONE", step_type: "tool" });
+  }
   if (heardOf(said).endsWith("#steer")) {
     const roots = [process.cwd(), ...args.filter((_, i) => args[i - 1] === "--add-dir")];
     const file = roots.map(root => root + "/.agents/hooks.json").find(file => existsSync(file));

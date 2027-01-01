@@ -1,4 +1,4 @@
-import { CHAT_ANSWERS, isChatNoReply, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type ChatSubagent, type EarlierNote, type NativeBotRate } from "@relay/core";
+import { CHAT_ANSWERS, isChatNoReply, isChatUploadId, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type ChatSubagent, type EarlierNote, type NativeBotRate } from "@relay/core";
 import { ASK_OUTCOMES, type AskOutcome } from "./asks";
 import { denialOf } from "./permissions";
 
@@ -24,6 +24,7 @@ export type EngineProgress = {
   steps: ChatStep[];
   stepOffset: number;
   noteSteps: EarlierNote[];
+  imageSteps?: { index: number; step: ToolStep }[];
   tools: number;
   lastTool: string | null;
   notes: string[];
@@ -75,9 +76,10 @@ type ToolStep = Extract<ChatStep, { kind: "tool" }>;
 
 /** 진행 상태와, 도구 호출 ID로 그 걸음을 찾는 표. */
 export type EngineState = {
+  images?: import("./tool-images").ToolImages;
   /** Antigravity에서 정리 중인 기존 대화. 일반 답변은 빈 결과를 성공으로 보지 않는다. */
   compactSession?: string;
-  progress: EngineProgress; byTool: Map<string, { step: ToolStep; input: unknown }>; denied: Set<string>;
+  progress: EngineProgress; byTool: Map<string, { step: ToolStep; input: unknown; index: number }>; denied: Set<string>;
   /** 이미 답을 적은 물음. 서버가 다시 떠서 일지를 처음부터 읽어도 다시 묻지 않는다. */
   answered: Set<string>;
   /** 지킴이가 닫았다고 일지에 적은 물음. */
@@ -185,13 +187,29 @@ export function pushTool(state: EngineState, id: string | null, tool: string, in
   state.progress.accepted = true;
   state.progress.tools += 1;
   state.progress.lastTool = name;
-  if (id) state.byTool.set(id, { step, input });
+  if (id) state.byTool.set(id, { step, input, index: state.progress.stepOffset + state.progress.steps.length - 1 });
 }
 
 /** 도구 호출의 결과. */
-export function endTool(state: EngineState, id: string | null, failed: boolean) {
+export function endTool(state: EngineState, id: string | null, failed: boolean, result?: { ids?: unknown; content?: unknown; input?: unknown }) {
   const known = id ? state.byTool.get(id) : undefined;
-  if (known && known.step.state === "running") known.step.state = failed ? "failed" : "done";
+  if (!known || known.step.state !== "running") return;
+  known.step.state = failed ? "failed" : "done";
+  if (failed || !result) return;
+  let images = Array.isArray(result.ids) ? result.ids.filter(isChatUploadId).slice(0, 16) : [];
+  if (!images.length && state.images) {
+    images = state.images.blocks(result.content);
+    if (!images.length && (known.step.name === "Read" || known.step.name === "ViewImage")) {
+      images = state.images.file(result.input ?? known.input);
+    }
+  }
+  if (images.length) {
+    known.step.images = images;
+    const viewed = state.progress.imageSteps ??= [];
+    viewed.push({ index: known.index, step: known.step });
+    // 진행 보고 한도 안에서 최근 걸음 밖으로 밀려난 그림도 남긴다.
+    if (viewed.length > 128) viewed.shift();
+  }
 }
 
 /** 지킴이가 새 세션으로 다시 돌린다는 줄(`relay_retry`)이면 앞의 시도에서 읽은 것을 버리고 true를 돌려준다. */
@@ -211,7 +229,7 @@ export function restart(state: EngineState, event: Record<string, unknown>): boo
 export function deny(state: EngineState, id: string | null, tool: string, input: unknown) {
   if (id) { if (state.denied.has(id)) return; state.denied.add(id); }
   const known = id ? state.byTool.get(id) : undefined;
-  if (known) known.step.state = "failed";
+  if (known) { known.step.state = "failed"; delete known.step.images; }
   const denial = denialOf(tool, input ?? known?.input, toolDetail(tool, input ?? known?.input));
   if (!state.suggestRules) delete denial.rule;
   state.progress.denials.push(denial);
@@ -415,6 +433,8 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
   // 최근 걸음 안의 글은 원래 걸음으로 한 번만 보낸다. 완료 시 마지막 답을 뺀 뒤 경계를 잰다.
   let earlier = progress.noteSteps.length;
   while (earlier && progress.noteSteps[earlier - 1]!.index >= stepOffset) earlier--;
+  const earlierImages = progress.imageSteps?.flatMap(({ index, step }) =>
+    index < stepOffset && step.images ? [{ index, at: step.at, images: step.images }] : []);
   const stats = {
     ...(progress.turns !== null ? { turns: progress.turns } : {}), ...(progress.costUsd !== null ? { costUsd: progress.costUsd } : {}),
     ...(progress.durationMs !== null ? { durationMs: progress.durationMs } : {}), ...(progress.model ? { model: progress.model } : {}),
@@ -427,6 +447,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     errors: progress.errors.slice(-ERRORS_KEPT),
     steps,
     ...(earlier ? { earlierNotes: progress.noteSteps.slice(0, earlier) } : {}),
+    ...(earlierImages?.length ? { earlierImages } : {}),
     ...(stepOffset ? { stepOffset } : {}),
     ...(options.final && !failed && progress.answers.length ? { shownReplyChars: progress.answers.join("\n\n").length + (progress.reply && !isChatNoReply(progress.reply) ? 2 : 0) } : {}),
     ...(options.queued ? { queued: true } : {}),

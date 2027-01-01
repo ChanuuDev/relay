@@ -54,7 +54,9 @@ export type ChatStep = {
   /** 오래된 도구 호출을 제외하고도 원래 순서를 알 수 있도록 처음부터 센 번호. */
   index?: number;
 } & (
-  | { kind: "tool"; name: string; state?: ChatStepState; detail?: string }
+  | { kind: "tool"; name: string; state?: ChatStepState; detail?: string;
+      /** 실행 PC에 둔 이미지 확인 결과의 업로드 ID. */
+      images?: string[] }
   | { kind: "note"; text: string }
   | { kind: "error"; text: string }
 );
@@ -88,6 +90,8 @@ export type ChatActivity = {
   subagents?: ChatSubagent[];
   /** 최근 걸음 앞에 있던 중간 글. 도구 호출이 밀려나도 원래 자리에 보인다. */
   earlierNotes?: EarlierNote[];
+  /** 긴 작업에서 최근 도구 목록 밖으로 밀려난 이미지 확인 결과. */
+  earlierImages?: { index: number; at?: number; images: string[] }[];
   /** 긴 작업에서 보관 범위 앞쪽으로 밀려난 걸음 수. */
   stepOffset?: number;
   /** 여러 차례의 답을 합친 본문 중 진행 글로 이미 표시한 앞부분의 길이(문자열 인덱스). */
@@ -177,9 +181,14 @@ export type ChatRunStats = { turns?: number; costUsd?: number; durationMs?: numb
 /** steps가 없는 옛 기록은 중간 글과 오류 줄로 걸음을 만든다(도구는 횟수만 남아 있어 걸음에 넣지 않는다). */
 export function chatStepsOf(activity: ChatActivity | null | undefined): ChatStep[] {
   if (!activity) return [];
-  if (activity.earlierNotes?.length && activity.steps) {
+  if ((activity.earlierNotes?.length || activity.earlierImages?.length) && activity.steps) {
     const offset = activity.stepOffset ?? 0;
-    return [...activity.earlierNotes, ...activity.steps.map((step, index) => ({ ...step, index: offset + index }))];
+    const earlier: ChatStep[] = [...(activity.earlierNotes ?? [])];
+    if (activity.earlierImages?.length) {
+      for (const { index, at, images } of activity.earlierImages) earlier.push({ kind: "tool", name: "ViewImage", state: "done", index, at, images });
+      earlier.sort((a, b) => a.index! - b.index!);
+    }
+    return [...earlier, ...activity.steps.map((step, index) => ({ ...step, index: offset + index }))];
   }
   if (activity.steps) return activity.steps;
   return [...activity.notes.map((text): ChatStep => ({ kind: "note", text })), ...activity.errors.map((text): ChatStep => ({ kind: "error", text }))];
@@ -318,6 +327,8 @@ export const CHAT_GAVE_UP_TEXT = "기다리기를 그만두었습니다. 봇은 
 export const CHAT_HALTED_TEXT = "답을 멈췄습니다. 다시 보내면 같은 대화에서 이어집니다.";
 /** 올린 파일의 ID 길이: 내용 SHA-256의 앞 32자(16진수). 디스크의 파일 이름은 `<ID>-<이름>`이다. */
 export const CHAT_UPLOAD_ID_LENGTH = 32;
+export const isChatUploadId = (id: unknown): id is string =>
+  typeof id === "string" && id.length === CHAT_UPLOAD_ID_LENGTH && /^[a-f0-9]+$/.test(id);
 /** 화면에 그림으로 보일 수 있는 올린 파일의 형식. */
 export const CHAT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"] as const;
 
