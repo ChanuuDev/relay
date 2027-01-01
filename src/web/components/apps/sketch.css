@@ -88,8 +88,8 @@
   .sketch-guide { animation: confirm-fade .08s ease-out; }
 }
 .sketch-frame i { position: absolute; width: 10px; height: 10px; background: white; border: 2px solid var(--primary); border-radius: 50%; translate: -50% -50%; }
-.sketch-frame i:nth-child(2), .sketch-frame i:nth-child(3) { left: 100%; }
-.sketch-frame i:nth-child(3), .sketch-frame i:nth-child(4) { top: 100%; }
+/* 선은 상자 대신 두 끝점만 보인다. */
+.sketch-frame[data-line] { outline: none; background: transparent; }
 .sketch-trim { position: absolute; z-index: 1; inset: 0; cursor: crosshair; touch-action: none; overflow: hidden; animation: confirm-fade .15s ease-out; }
 .sketch-trim > div { position: absolute; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .48); cursor: move; }
 .sketch-frame[data-crop] { outline: 2px solid white; background: transparent; }
@@ -109,6 +109,7 @@
 .sketch-field input { flex: 1; width: 0; background: transparent; outline: none; color: var(--foreground); height: 34px; }
 .sketch-paths { flex: 1; min-height: 0; overflow: auto; border-block: 1px solid var(--border); padding-block: 5px; }
 .sketch-paths button { display: flex; align-items: center; text-align: left; width: 100%; padding: 8px; gap: 8px; border-radius: 8px; transition: background-color .14s; }
+.sketch-thumb { width: 64px; height: 42px; flex: none; object-fit: contain; background: white; border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .sketch-paths span { flex: 1; overflow-wrap: anywhere; }
 .sketch-paths button:hover { background: var(--glass-control-hover); }
 .sketch-paths [aria-pressed="true"] { background: color-mix(in srgb, var(--primary) 16%, transparent); }
@@ -171,7 +172,7 @@
 .sketch-figure .sketch-cross { width: 100%; justify-content: space-between; font: var(--font-body); }
 .sketch-menu-row span { color: var(--muted-foreground); font: var(--font-caption); }
 .sketch-menu-row .viewer-zoom, .sketch-menu .sketch-figure input { height: var(--touch); font-size: 16px; }
-.sketch-figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.sketch-figures { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
 .sketch-figures button { display: grid; justify-items: center; gap: 4px; padding: 8px 0; font: var(--font-caption); border-radius: var(--radius-item); transition: background-color .15s, color .15s; }
 .sketch-menu .sketch-colors { display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center; row-gap: 6px; }
 .sketch-menu .sketch-colors :is(button, input) { width: var(--touch); height: var(--touch); border: 5px solid transparent; background-clip: padding-box; outline-offset: -3px; }

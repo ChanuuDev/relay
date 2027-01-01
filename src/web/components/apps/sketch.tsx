@@ -4,8 +4,8 @@ import { Popover } from "radix-ui";
 import {
   AlignCenterHorizontal, AlignEndHorizontal, AlignStartHorizontal,
   AlignCenterVertical, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartVertical, AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalSpaceBetween, ArrowUpRight, Check, Circle, Crop, FolderDown, Frame, Hand,
-  Ellipsis, ImagePlus, Minus, MousePointer2, Paperclip, Pencil, PencilRuler, Plus, Redo2, Shapes, Square, SquareArrowOutUpRight, SquareX,
+  AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalSpaceBetween, ArrowUpRight, Check, Circle, Crop, DraftingCompass, FolderDown, FolderOpen, Frame, Hand,
+  Ellipsis, ImagePlus, Minus, MousePointer2, Paperclip, Pencil, PencilRuler, Plus, Redo2, Shapes, Slash, Square, SquareArrowOutUpRight, SquareX,
   Table2, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { arrange, around, cropImage, exportPng, imagePaper, outputSize, transform, zoomLimit, type Arrangement, type Box, type Ink, type Shape, type Tool, type View } from "../../lib/sketch";
@@ -13,15 +13,22 @@ import { openSketch, sendSketch, useSketch, type Sheet, type SketchRequest, type
 import { guardClose, useDesktop } from "../../lib/desktop-store";
 import { popoutApp } from "../../lib/popout";
 import { holdReload } from "../../lib/hold";
-import { flush, useNotes } from "../../lib/notes";
-import { noteOfFile } from "../../lib/note-files";
-import { imageFilesOf } from "../../lib/note-images";
+import { flush, labelOf, useNotes } from "../../lib/notes";
+import { noteOfFile, type NoteInit } from "../../lib/note-files";
+import { imageFilesOf, uploadImage } from "../../lib/note-images";
+import { drawingNote, findDrawing, openDrawing } from "../../lib/sketch-drawing";
+import { openApp } from "../../lib/app-intent";
+import { useChat } from "../../lib/chat";
+import { copyImage, downloadPicture } from "../../lib/chat-lightbox";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
+import type { MenuEntry } from "../desktop/menu";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { Button } from "../ui/button";
 import { SketchStage } from "./sketch-stage";
-import { SketchSave } from "./sketch-save";
+import { SketchSave, type SaveMode } from "./sketch-save";
+import { ChatContextMenu } from "./chat-context-menu";
+import { appendToNote } from "./note-extensions";
 import { sizable } from "../desktop/panel-size";
 
 export { openSketch };
@@ -54,10 +61,10 @@ export function SketchWindow() {
 }
 
 const tools: [Tool, string, LucideIcon, string?][] = [
-  ["select", "선택", MousePointer2, "V"], ["hand", "손 도구", Hand, "H"], ["pen", "펜", Pencil, "P"], ["rect", "사각형", Square, "R"],
+  ["select", "선택", MousePointer2, "V"], ["hand", "손 도구", Hand, "H"], ["pen", "펜", Pencil, "P"], ["line", "선", Slash, "L"], ["rect", "사각형", Square, "R"],
   ["ellipse", "원", Circle], ["arrow", "화살표", ArrowUpRight, "A"], ["table", "표", Table2, "Shift+T"], ["text", "텍스트", Type, "T"],
 ];
-const figures = tools.filter(([id]) => id === "rect" || id === "ellipse" || id === "arrow" || id === "table");
+const figures = tools.filter(([id]) => id === "line" || id === "rect" || id === "ellipse" || id === "arrow" || id === "table");
 const arrangements: [Arrangement, string, LucideIcon, string?][] = [
   ["left", "왼쪽 정렬", AlignStartVertical, "Control+ArrowLeft"],
   ["center", "가운데 정렬", AlignCenterVertical],
@@ -95,7 +102,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   const base = sheet?.base;
   const shapes = sheet?.shapes ?? [];
   const [tool, setTool] = useState<Tool>(draft?.tool ?? "pen");
-  const [ink, setInk] = useState<Ink>(draft?.ink ?? { color: palette[request.background ? 1 : 0][1], weight: 4, rows: 3, cols: 3, cross: false });
+  const [ink, setInk] = useState<Ink>(draft?.ink ?? { color: palette[0][1], weight: 4, rows: 3, cols: 3, cross: false });
   const [camera, setView] = useState<View | null>(draft?.view ?? null);
   const view = camera ?? { ...(sheet?.area ?? { x: 0, y: 0, w: 1440, h: 900 }), zoom: 1 };
   const zoom = view.zoom;
@@ -111,6 +118,8 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   function cancelCrop() { setCrop(null); setFraming(false); }
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<SaveMode>("image");
+  const [menu, setMenu] = useState<{ left: number; top: number } | null>(null);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -121,7 +130,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   const focused = useDesktop((s) => s.focused === "sketch");
   const [name] = useState(() => draft?.name ?? (request.name ? request.name.replace(/[\\/:*?"<>|]/g, "-").slice(0, 182) + " 스케치" : "스케치 " + new Date().toLocaleString("sv-SE").replaceAll(":", "-")));
   const ready = !!base && !busy && !discard && !sizing;
-  const drawing = !!(shapes.length || request.background);
+  const filled = !!(shapes.length || sheet?.background);
   const first = selected[0];
   const style = first ?? ink;
   const table = tool === "table" || selected.some((s) => s.kind === "table");
@@ -138,7 +147,10 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     if (draft) return;
     let active = true;
     request.sheet.then((initial) => {
-      if (active) { setSheet(initial); setSaved(initial); }
+      if (!active) return;
+      setSheet(initial); setSaved(initial);
+      // 그림 위에는 눈에 띄는 색으로 표시를 시작한다.
+      if (initial.background && !initial.title) setInk((now) => ({ ...now, color: palette[1][1] }));
     }).catch((err) => { if (active) setError(message(err)); });
     return () => { active = false; };
   }, [request, draft]);
@@ -166,10 +178,13 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   }, [dirty]);
 
   function commit(next: Shape[], selection: Shape[] = [], background = base, area = sheet?.area) {
-    if (!sheet || !background || !area) return;
+    if (sheet && background && area) put({ ...sheet, base: background, shapes: next, area }, selection);
+  }
+  function put(next: Sheet, selection: Shape[] = []) {
+    if (!sheet) return;
     past.current = [...past.current.slice(-49), sheet];
     future.current = [];
-    setSheet({ base: background, shapes: next, area });
+    setSheet(next);
     select(selection);
     setNotice("");
   }
@@ -243,6 +258,14 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     } catch (err) { setError(message(err)); }
     finally { setBusy(false); }
   }
+  /** 보고 있는 화면 가운데에 놓고 바로 옮길 수 있게 고른다. */
+  function insert(items: Shape[]) {
+    const from = around(items);
+    const to = { ...from, x: view.x + (view.w - from.w) / 2, y: view.y + (view.h - from.h) / 2 };
+    const placed = items.map((s) => transform(s, from, to));
+    setTool("select");
+    commit([...shapes, ...placed], placed);
+  }
   async function paste(source: File) {
     if (!base || !ready || saving) return;
     setBusy(true); setError("");
@@ -253,36 +276,82 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       await img.decode();
       const image = await createImageBitmap(imagePaper(img));
       const ratio = Math.min(1, base.width * .85 / image.width, base.height * .85 / image.height);
-      const w = image.width * ratio, h = image.height * ratio;
-      const item: Shape = { ...ink, kind: "image", image, w, h, x: view.x + (view.w - w) / 2, y: view.y + (view.h - h) / 2 };
-      setTool("select");
-      commit([...shapes, item], [item]);
+      insert([{ ...ink, kind: "image", image, w: image.width * ratio, h: image.height * ratio, x: 0, y: 0 }]);
     } catch { setError("그림을 열지 못했습니다. 다른 그림을 선택하세요."); }
     finally { URL.revokeObjectURL(url); setBusy(false); }
   }
-  async function output(folder?: string | null, title = name) {
-    if (!base || !ready) return;
+  /** 내보내거나 저장하는 동안 편집을 멈추고, 실패하면 까닭을 보인다. */
+  async function work(job: (sheet: Sheet) => Promise<void>) {
+    if (!sheet || !ready) return;
     setBusy(true); setError(""); setNotice("");
-    try {
-      const png = await exportPng(base, shapes, sheet.area, title);
-      if (folder === undefined) {
-        if (!request.attach) return;
-        await request.attach(png);
-        approved.current = true;
-        finish();
-      } else {
-        const init = await noteOfFile(png);
-        const notes = useNotes.getState();
-        if (notes.status !== "ready" || (folder && notes.items[folder]?.kind !== "folder")) throw new Error("저장할 폴더를 다시 선택하세요.");
-        notes.createNote(folder, init, false);
-        await flush();
-        setSaving(false);
-        const { sync } = useNotes.getState();
-        if (sync === "saved") { setSaved(sheet); setNotice(png.name + " · 메모에 저장했습니다."); }
-        else setError(sync === "rejected" ? "서버에서 메모 저장을 거절했습니다." : "이 기기에 기록했습니다. 메모 동기화가 끝나지 않았습니다.");
-      }
-    } catch (err) { setError(message(err)); }
+    try { await job(sheet); } catch (err) { setError(message(err)); }
     finally { setBusy(false); }
+  }
+  const png = ({ base, shapes, area }: Sheet, title = name) => exportPng(base, shapes, area, title);
+  /** 처음 스케치를 연 채팅이나 메모 본문에 넣고 닫는다. */
+  const deliver = () => work(async (sheet) => {
+    if (!request.attach) return;
+    await request.attach(await png(sheet));
+    approved.current = true;
+    finish();
+  });
+  /** 채팅에서 열지 않은 스케치는 지금 보고 있는 채팅의 입력창에 붙인다. */
+  const attachChat = () => request.attach && !request.toBody ? deliver() : work(async (sheet) => {
+    const { image, name, path, size, type } = await useChat.getState().upload(await png(sheet));
+    await openApp("chat", { attach: [{ kind: image ? "image" : "upload", name, path, size, type }] });
+    setNotice("채팅으로 보냈습니다.");
+  });
+  /** 메모에 쓴 것을 서버로 보내고 결과를 알린다. */
+  async function keep(next: Sheet, text: string) {
+    await flush();
+    setSaving(false);
+    const { sync } = useNotes.getState();
+    if (sync === "saved") { setSheet(next); setSaved(next); setNotice(text); }
+    else setError(sync === "rejected" ? "서버에서 메모 저장을 거절했습니다." : "이 기기에 기록했습니다. 메모 동기화가 끝나지 않았습니다.");
+  }
+  function store(folder: string | null, init: NoteInit, old?: string) {
+    const notes = useNotes.getState();
+    if (notes.status !== "ready" || (folder && notes.items[folder]?.kind !== "folder")) throw new Error("저장할 폴더를 다시 선택하세요.");
+    if (old) notes.update(old, init);
+    else notes.createNote(folder, init, false);
+  }
+  const picks: Record<SaveMode, (id: string | null, title: string) => Promise<void>> = {
+    image: (folder, title) => work(async (sheet) => {
+      const file = await png(sheet, title);
+      store(folder, await noteOfFile(file));
+      await keep(sheet, file.name + " · 메모에 저장했습니다.");
+    }),
+    drawing: (folder, title) => work(async (sheet) => {
+      const init = await drawingNote(sheet, await png(sheet, title));
+      store(folder, init, findDrawing(useNotes.getState().items, folder, title)?.id);
+      await keep({ ...sheet, title }, title + " · 도면으로 저장했습니다.");
+    }),
+    note: (id) => work(async (sheet) => {
+      const url = await uploadImage(await png(sheet));
+      const note = id && useNotes.getState().items[id];
+      if (!note || note.kind !== "note" || note.file) throw new Error("첨부할 메모를 다시 선택하세요.");
+      appendToNote(id, url);
+      await keep(sheet, labelOf(note) + " · 메모에 첨부했습니다.");
+    }),
+    load: (id) => work(async () => {
+      const next = await openDrawing(id, useNotes.getState().items);
+      setSaving(false);
+      // 그리던 것이 있으면 지우지 않고 도면의 개체를 그 위에 얹는다.
+      if (filled) {
+        const { base, background, shapes } = next;
+        insert(background ? [{ ...ink, kind: "image", image: base, x: 0, y: 0, w: base.width, h: base.height }, ...shapes] : shapes);
+      } else {
+        put(next);
+        setSaved(next);
+        setView(null);
+        setTool("select");
+      }
+    }),
+  };
+  function ask(next: SaveMode) {
+    setError("");
+    setMode(next);
+    setSaving(true);
   }
   function chooseTool(id: Tool) {
     setTool(id);
@@ -294,10 +363,9 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     setCrop(sheet.area);
   }
   function save() {
-    if (!drawing) return;
-    if (request.toBody) { void output(); return; }
-    setError("");
-    setSaving(true);
+    if (!filled) return;
+    if (request.toBody) void deliver();
+    else ask("image");
   }
   function key(e: KeyboardEvent) {
     if (e.defaultPrevented || discard || saving) return;
@@ -342,11 +410,13 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     <Button key={label} type="button" size="icon-sm" variant="ghost" aria-label={label} aria-pressed={on}
       title={keys ? label + " · " + keys.replaceAll("Control+", "Ctrl+").replace(" ", " / ") : label} aria-keyshortcuts={keys}
       disabled={!ready || disabled} onClick={run}><Icon aria-hidden="true" /></Button>;
+  const saveButton = <Button type="button" size="icon-sm" variant="ghost" title={request.toBody ? "메모 본문에 넣기 · Ctrl+Enter" : "메모에 저장 · Ctrl+Enter"} aria-label="저장" aria-keyshortcuts="Control+Enter Control+S" disabled={!ready || !filled || !!crop} onClick={save}>{request.toBody ? <Check /> : <FolderDown />}</Button>;
   const actions = <>
     {request.toBody && error && <Button type="button" size="icon-sm" variant="ghost" title="별도 파일로 저장" aria-label="별도 파일로 저장"
-      disabled={!ready || !drawing || !!crop} onClick={() => { setError(""); setSaving(true); }}><FolderDown /></Button>}
-    <Button type="button" size="icon-sm" variant="ghost" title={request.toBody ? "메모 본문에 넣기 · Ctrl+Enter" : "메모에 저장 · Ctrl+Enter"} aria-label="저장" aria-keyshortcuts="Control+Enter Control+S" disabled={!ready || !drawing || !!crop} onClick={save}>{request.toBody ? <Check /> : <FolderDown />}</Button>
-    {request.attach && !request.toBody && <Button type="button" size="icon-sm" title="채팅에 첨부" aria-label="첨부" disabled={!ready || !drawing || !!crop} onClick={() => void output()}><Paperclip /></Button>}
+      disabled={!ready || !filled || !!crop} onClick={() => ask("image")}><FolderDown /></Button>}
+    {!request.toBody && saveButton}
+    <Button type="button" size="icon-sm" variant="ghost" title="도면으로 저장" aria-label="도면으로 저장" disabled={!ready || !filled || !!crop} onClick={() => ask("drawing")}><DraftingCompass /></Button>
+    {request.toBody ? saveButton : request.attach && <Button type="button" size="icon-sm" title="채팅에 첨부" aria-label="첨부" disabled={!ready || !filled || !!crop} onClick={() => void deliver()}><Paperclip /></Button>}
     {!mobile && !popoutApp && action("새 창으로 열기", SquareArrowOutUpRight, () => void detach(), !!crop)}
   </>;
   const options = crop ? <>
@@ -366,7 +436,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       {(mode === "top" || mode === "horizontal") && <i />}
       {action(label, Icon, () => arrangeSelection(mode), !canArrange(mode), undefined, keys)}
     </Fragment>)}
-  </> : image || (!first && request.background) ? action("이미지 자르기", Crop, () => {
+  </> : image || (!first && sheet?.background) ? action("이미지 자르기", Crop, () => {
     if (!base) return;
     const b = image ? around([image]) : { x: 0, y: 0, w: base.width, h: base.height };
     setCrop({ x: b.x + b.w * .1, y: b.y + b.h * .1, w: b.w * .8, h: b.h * .8 });
@@ -402,6 +472,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       <input type="number" min={1} max={20} value={style[k]} onChange={(e) => change({ [k]: limit(+e.target.value) })} /></label>)}
   </div>;
   const addImage = action("그림 추가", ImagePlus, () => file.current?.click(), false, undefined, "Shift+P");
+  const loadDrawing = action("도면 불러오기", FolderOpen, () => ask("load"));
   const frame = action("내보낼 영역 설정", Frame, startFraming, false, undefined, "Shift+E");
   const erase = action("선택 삭제", Trash2, remove, !selected.length);
   const toolButton = ([id, label, Icon, keys]: typeof tools[number]) => action(label, Icon, () => chooseTool(id), false, tool === id, keys);
@@ -429,6 +500,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       <ToolMenu label="스케치 더보기" icon={<Ellipsis />}>
         <div className="sketch-menu-list">
           <Popover.Close asChild>{addImage}</Popover.Close>
+          <Popover.Close asChild>{loadDrawing}</Popover.Close>
           <Popover.Close asChild>{frame}</Popover.Close>
           {options && !first && <Popover.Close asChild>{options}</Popover.Close>}
         </div>
@@ -446,13 +518,14 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       const source = e.target.files?.[0]; e.target.value = ""; if (source) void paste(source);
     }} />
     {!mobile && <fieldset className="sketch-tools material-chrome" aria-label="스케치 도구" disabled={!ready || !!crop}>
-      <div>{tools.map(toolButton)}{addImage}</div>
+      <div>{tools.map(toolButton)}{addImage}{loadDrawing}</div>
       {figure}{colors}
       <div>{frame}{history}{erase}</div>
     </fieldset>}
     <div className="sketch-work" inert={busy || discard}>
       {!mobile && weight}
-      {base && region ? <SketchStage area={region} {...{ base, shapes, selected, tool, ink, view, setView, commit, select, setTool, crop, setCrop, framing, resizeOutput }} /> : !error && "그림을 준비하는 중…"}
+      {base && region ? <SketchStage area={region} {...{ base, shapes, selected, tool, ink, view, setView, commit, select, setTool, crop, setCrop, framing, resizeOutput }}
+        onMenu={(left, top) => { if (ready && !saving) setMenu({ left, top }); }} /> : !error && "그림을 준비하는 중…"}
     </div>
     <footer className="material-chrome">
       {mobile ? <>
@@ -467,6 +540,22 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       </>}
     </footer>
   </div>;
+  const copy = (run: (src: string, file: File) => Promise<void>) => work(async (sheet) => {
+    const file = await png(sheet), src = URL.createObjectURL(file);
+    // 내려받기는 주소를 넘긴 뒤에 읽는다.
+    try { await run(src, file); } finally { setTimeout(() => URL.revokeObjectURL(src), 60_000); }
+  });
+  const item = (label: string, run: () => unknown): MenuEntry => ({ kind: "item", id: label, label, disabled: !filled, onSelect: () => void run() });
+  const menuItems: MenuEntry[] = [
+    // 휴대폰 화면에서는 스케치가 채팅을 가리므로 채팅에서 연 스케치만 바로 붙인다.
+    ...(!mobile || (request.attach && !request.toBody) ? [item("채팅에 첨부", attachChat)] : []),
+    request.toBody ? item("메모 본문에 넣기", deliver) : item("메모에 첨부", () => ask("note")),
+    { kind: "separator", id: "drawing" },
+    item("도면으로 저장", () => ask("drawing")),
+    { kind: "separator", id: "image" },
+    item("이미지 복사", () => copy((src) => copyImage(src))),
+    item("이미지 다운로드", () => copy((src, { name }) => downloadPicture({ src, name }))),
+  ];
   const title = request.name ? "스케치 · " + request.name : "스케치";
   return <>
     {mobile ? <section className="sketch sketch-mobile" aria-label="스케치 화면">
@@ -481,6 +570,8 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     <ConfirmDialog open={discard} title="저장하지 않은 스케치를 닫을까요?" description="버리면 마지막으로 저장한 이후의 변경 사항이 사라집니다."
       cancelLabel="계속 그리기" confirmLabel="버리기" onClose={() => setDiscard(false)}
       onConfirm={() => { approved.current = true; proceed.current?.(); }} onCloseFocus={() => editor.current?.focus()} />
-    <SketchSave name={name} open={saving} busy={busy} error={error} onClose={() => { setError(""); setSaving(false); }} onSave={(id, title) => void output(id, title)} />
+    {menu && editor.current && <ChatContextMenu key={menu.left + "," + menu.top} items={menuItems} position={menu} anchor={editor.current} close={() => setMenu(null)} />}
+    <SketchSave key={mode} mode={mode} name={mode === "drawing" ? sheet?.title ?? name : name} open={saving} busy={busy} error={error}
+      onClose={() => { setError(""); setSaving(false); }} onPick={(id, title) => void picks[mode](id, title)} />
   </>;
 }

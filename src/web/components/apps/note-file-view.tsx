@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { SketchButton } from "./sketch";
 import { documentPaper } from "../../lib/sketch-document";
 import { paper } from "../../lib/sketch";
+import { isDrawing } from "../../lib/sketch-drawing";
 import { ImageView } from "./image-view";
 import { loadPdf } from "./files-pdf-preview";
 import { codeLanguage, extensionOf, formatSize, readBytes } from "../../lib/files";
@@ -31,6 +32,7 @@ export function noteIcon(note: Note): LucideIcon {
 /** 사람이 읽을 형식 이름. 글 파일은 이름의 확장자로 언어를 알아본다. */
 export function fileLabel(note: FileNote): string {
   if (note.file.format === "pdf") return "PDF 문서";
+  if (isDrawing(note)) return "도면";
   if (note.file.format === "image") return IMAGE_LABELS[note.file.type] ?? "그림";
   const ext = extensionOf(note.title);
   return codeLanguage(note.title)?.label ?? (ext ? `${ext.toUpperCase()} 파일` : "텍스트 파일");

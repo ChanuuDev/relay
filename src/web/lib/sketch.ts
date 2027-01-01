@@ -1,12 +1,12 @@
 /** 그림판 좌표는 내보낼 PNG의 픽셀 기준이다. 선택선과 손잡이는 별도로 그린다. */
 export type Point = { x: number; y: number };
 export type Box = Point & { w: number; h: number };
-export type Tool = "select" | "hand" | "pen" | "rect" | "ellipse" | "arrow" | "table" | "text";
+export type Tool = "select" | "hand" | "pen" | "line" | "rect" | "ellipse" | "arrow" | "table" | "text";
 export type View = Box & { zoom: number };
 export const zoomLimit = (zoom: number) => Math.max(.05, Math.min(32, zoom));
 export type Ink = { color: string; weight: number; cross: boolean; rows: number; cols: number };
 export type Shape = Ink & Box & (
-  | { kind: "pen" | "arrow"; points: Point[] }
+  | { kind: "pen" | "line" | "arrow"; points: Point[] }
   | { kind: "ellipse" | "rect" | "table" }
   | { kind: "text"; text: string; align?: "left" | "center" | "right"; vertical?: "top" | "middle" | "bottom" }
   | { kind: "image"; image: ImageBitmap; crop?: Box }
@@ -33,35 +33,103 @@ export function transform(shape: Shape, from: Box, to: Box): Shape {
   return { ...shape, ...box };
 }
 
-/** 선택 전체를 한 덩어리로 옮긴다. 자석의 감도와 인접 범위는 화면 픽셀 기준이다. */
+/** 크기 조절 손잡이. x·y는 움직이는 변(-1은 왼쪽·위, 1은 오른쪽·아래, 0은 그대로)이고 앞의 네 개가 모서리다. */
+export type Grip = { dir: "nw" | "ne" | "se" | "sw" | "n" | "e" | "s" | "w"; x: -1 | 0 | 1; y: -1 | 0 | 1 };
+export const GRIPS: readonly Grip[] = [
+  { dir: "nw", x: -1, y: -1 }, { dir: "ne", x: 1, y: -1 }, { dir: "se", x: 1, y: 1 }, { dir: "sw", x: -1, y: 1 },
+  { dir: "n", x: 0, y: -1 }, { dir: "e", x: 1, y: 0 }, { dir: "s", x: 0, y: 1 }, { dir: "w", x: -1, y: 0 },
+];
+export const gripPoint = (b: Box, g: Grip): Point => ({ x: b.x + b.w * (g.x + 1) / 2, y: b.y + b.h * (g.y + 1) / 2 });
+/** 화면에서 짧은 변에는 가운데 손잡이를 두지 않아 모서리와 겹치지 않게 한다. */
+export const gripsOf = (b: Box, scale: number) => GRIPS.filter((g) => (g.x || b.w * scale >= 36) && (g.y || b.h * scale >= 36));
+
+type Axis = "x" | "y";
+const sizes = { x: "w", y: "h" } as const, crosses = { x: "y", y: "x" } as const;
+/** same이면 대상의 선이 아니라 크기에 맞춘 것이다. */
+type Magnet = { delta: number; line: number; same?: boolean };
+/** 한 축에서 가장 가까운 자석을 찾는다. 감도와 인접 범위는 화면 픽셀 기준이다. */
+function nearest(axis: Axis, box: Box, targets: Box[], scale: number, magnets: (target: Box) => Magnet[]) {
+  const cross = crosses[axis], extent = sizes[cross];
+  let best: Magnet & { gap: number; target: Box } | undefined;
+  for (const target of targets) {
+    const gap = Math.max(0, box[cross] - target[cross] - target[extent], target[cross] - box[cross] - box[extent]);
+    if (gap * scale > 240) continue;
+    for (const magnet of magnets(target)) {
+      const distance = Math.abs(magnet.delta);
+      if (distance * scale > 5) continue;
+      const closer = best ? Math.abs(best.delta) - distance : Infinity;
+      if (!best || closer > 1e-6 || (closer > -1e-6 && gap < best.gap)) best = { ...magnet, gap, target };
+    }
+  }
+  return best;
+}
+/** 맞춘 선을 두 개체에 걸쳐 긋는다. */
+function guideLine(axis: Axis, line: number, a: Box, b: Box, scale: number): Box {
+  const cross = crosses[axis], extent = sizes[cross];
+  const start = Math.min(a[cross], b[cross]) - 8 / scale;
+  const end = Math.max(a[cross] + a[extent], b[cross] + b[extent]) + 8 / scale;
+  return axis === "x" ? { x: line, y: start, w: 0, h: end - start } : { x: start, y: line, w: end - start, h: 0 };
+}
+/** 크기가 같은 두 개체의 너비나 높이를 각각 표시한다. */
+const guideSize = (axis: Axis, b: Box): Box => axis === "x" ? { x: b.x, y: b.y + b.h / 2, w: b.w, h: 0 } : { x: b.x + b.w / 2, y: b.y, w: 0, h: b.h };
+
+/** 선택 전체를 한 덩어리로 옮긴다. */
 export function snapMove(box: Box, targets: Box[], scale: number) {
   const guides: Box[] = [];
-  function offset(axis: "x" | "y") {
-    const size = axis === "x" ? "w" : "h";
-    const cross = axis === "x" ? "y" : "x", extent = axis === "x" ? "h" : "w";
-    let best: { delta: number; gap: number; line: number; target: Box } | undefined;
-    for (const target of targets) {
-      const gap = Math.max(0, box[cross] - target[cross] - target[extent], target[cross] - box[cross] - box[extent]);
-      if (gap * scale > 240) continue;
-      for (const factor of [0, .5, 1]) {
-        const line = target[axis] + target[size] * factor;
-        const delta = line - (box[axis] + box[size] * factor);
-        const distance = Math.abs(delta);
-        if (distance * scale > 5) continue;
-        if (!best || distance < Math.abs(best.delta) || (distance === Math.abs(best.delta) && gap < best.gap)) {
-          best = { delta, gap, line, target };
-        }
-      }
-    }
+  function offset(axis: Axis) {
+    const size = sizes[axis];
+    const best = nearest(axis, box, targets, scale, (target) => [0, .5, 1].map((factor) => {
+      const line = target[axis] + target[size] * factor;
+      return { line, delta: line - (box[axis] + box[size] * factor) };
+    }));
     if (!best) return 0;
-    const { target, line, delta } = best;
-    const start = Math.min(box[cross], target[cross]) - 8 / scale;
-    const end = Math.max(box[cross] + box[extent], target[cross] + target[extent]) + 8 / scale;
-    guides.push(axis === "x" ? { x: line, y: start, w: 0, h: end - start } : { x: start, y: line, w: end - start, h: 0 });
-    return delta;
+    guides.push(guideLine(axis, best.line, box, best.target, scale));
+    return best.delta;
   }
   return { box: { ...box, x: box.x + offset("x"), y: box.y + offset("y") }, guides };
 }
+
+/** 잡은 변만 옮긴다. 인접 개체의 양 끝·가운데 선이나 같은 너비·높이에 가까워지면 거기에 맞춘다. */
+export function snapResize(from: Box, grip: Grip, dx: number, dy: number, targets: Box[], scale: number) {
+  const box = { ...from };
+  const stretch = (axis: Axis, fixed: number, edge: number) => {
+    box[axis] = Math.min(fixed, edge);
+    box[sizes[axis]] = Math.max(1, Math.abs(edge - fixed));
+  };
+  const sides = (["x", "y"] as const).filter((axis) => grip[axis]).map((axis) => {
+    const start = from[axis], end = start + from[sizes[axis]], by = axis === "x" ? dx : dy;
+    const side = grip[axis] < 0 ? { axis, fixed: end, edge: start + by } : { axis, fixed: start, edge: end + by };
+    stretch(axis, side.fixed, side.edge);
+    return side;
+  });
+  const found = sides.map(({ axis, fixed, edge }) => {
+    const size = sizes[axis];
+    const best = nearest(axis, box, targets, scale, (target) => [
+      ...[0, .5, 1].map((factor) => target[axis] + target[size] * factor).map((line) => ({ line, delta: line - edge })),
+      { line: 0, delta: fixed + (edge < fixed ? -1 : 1) * target[size] - edge, same: true },
+      // 개체를 납작하게 만드는 선에는 붙지 않는다.
+    ].filter(({ delta }) => Math.abs(edge + delta - fixed) > 1));
+    if (best) stretch(axis, fixed, edge + best.delta);
+    return { axis, best };
+  });
+  return { box, guides: found.flatMap(({ axis, best }) => !best ? [] : best.same
+    ? [guideSize(axis, best.target), guideSize(axis, box)] : [guideLine(axis, best.line, box, best.target, scale)]) };
+}
+
+const SLOPE = Math.tan(5 * Math.PI / 180);
+/** 수평이나 수직에서 5도 안으로 기운 선을 곧게 편다. */
+export function straighten(from: Point, to: Point): Point {
+  const dx = Math.abs(to.x - from.x), dy = Math.abs(to.y - from.y);
+  return dy <= dx * SLOPE ? { x: to.x, y: from.y } : dx <= dy * SLOPE ? { x: from.x, y: to.y } : to;
+}
+/** 곧게 편 선의 안내선. 선보다 조금 길게 그어 붙은 것을 알린다. */
+export function straightGuide(a: Point, b: Point, scale: number): Box[] {
+  if (a.x !== b.x && a.y !== b.y) return [];
+  const pad = 16 / scale, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return [a.y === b.y ? { x: x - pad, y, w: Math.abs(a.x - b.x) + 2 * pad, h: 0 } : { x, y: y - pad, w: 0, h: Math.abs(a.y - b.y) + 2 * pad }];
+}
+/** 두 끝점으로 고치는 개체(선·화살표). */
+export const isSegment = (s: Shape): s is Shape & { points: Point[] } => s.kind === "line" || s.kind === "arrow";
 
 export type Arrangement = "left" | "center" | "right" | "top" | "middle" | "bottom" | "horizontal" | "vertical";
 /** 선택한 개체의 바깥 경계를 유지하고, 크기가 다른 개체도 가장자리 사이의 간격을 맞춘다. */
@@ -209,8 +277,16 @@ export function exportPng(base: ImageBitmap, shapes: Shape[], area: Box, name: s
   ctx.translate(-area.x, -area.y);
   ctx.drawImage(base, 0, 0);
   paint(ctx, shapes);
-  return new Promise<File>((resolve, reject) => canvas.toBlob((blob) => {
-    if (!blob) reject(new Error("그림을 PNG로 만들지 못했습니다."));
-    else resolve(new File([blob], name + ".png", { type: "image/png" }));
-  }, "image/png"));
+  return canvasPng(canvas).then((blob) => new File([blob], name + ".png", { type: "image/png" }));
+}
+
+const canvasPng = (canvas: HTMLCanvasElement) => new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => {
+  if (blob) resolve(blob);
+  else reject(new Error("그림을 PNG로 만들지 못했습니다."));
+}, "image/png"));
+/** 바탕이나 붙인 그림을 투명한 곳까지 그대로 PNG로 만든다. */
+export function bitmapPng(image: ImageBitmap) {
+  const canvas = paper(image.width, image.height);
+  canvas.getContext("2d")!.drawImage(image, 0, 0);
+  return canvasPng(canvas);
 }

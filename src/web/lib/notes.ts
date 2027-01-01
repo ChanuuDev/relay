@@ -283,7 +283,8 @@ interface NotesState extends Saved {
   createFolder: (parentId: string | null) => string;
   startRename: (id: string | null) => void;
   rename: (id: string, name: string) => void;
-  update: (id: string, patch: Partial<Pick<Note, "title" | "body">>) => void;
+  /** file은 올린 파일의 내용을 바꿀 때만 준다(도면 덮어쓰기). */
+  update: (id: string, patch: Partial<Pick<Note, "title" | "body" | "file">>) => void;
   /** parentId 폴더의 맨 위로 옮긴다. 옮길 수 없으면(제 안으로 옮기기 등) false. */
   move: (id: string, parentId: string | null) => boolean;
   /** parentId 폴더의 형제 사이 index 자리(자기를 뺀 목록 기준)로 옮긴다. 옮길 수 없으면 false. */
@@ -398,8 +399,9 @@ export const useNotes = create<NotesState>((set, get) => ({
     if (item?.kind !== "note") return state;
     const title = patch.title === undefined ? item.title : patch.title.slice(0, MAX_TITLE);
     const body = patch.body === undefined ? item.body : patch.body.slice(0, MAX_BODY);
-    if (title === item.title && body === item.body) return state;
-    return { items: { ...state.items, [id]: { ...item, title, body, updatedAt: Date.now() } } };
+    const file = patch.file ?? item.file;
+    if (title === item.title && body === item.body && file === item.file) return state;
+    return { items: { ...state.items, [id]: { ...item, title, body, ...(file ? { file } : {}), updatedAt: Date.now() } } };
   }),
   move: (id, parentId) => {
     const { items, expanded } = get();

@@ -62,6 +62,9 @@ export function DesktopMenu({ items, position, leaving, onClose, onExited, class
   }, { dependencies: [leaving] });
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    // 고를 수 있는 항목이 하나도 없어도 키보드로 닫을 수 있어야 한다.
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); return; }
+    if (event.key === "Tab") { onClose(false); return; }
     const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>(ITEMS) ?? []);
     if (!buttons.length) return;
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -70,8 +73,6 @@ export function DesktopMenu({ items, position, leaving, onClose, onExited, class
     else if (event.key === "ArrowUp") focusAt(index <= 0 ? buttons.length - 1 : index - 1);
     else if (event.key === "Home") focusAt(0);
     else if (event.key === "End") focusAt(buttons.length - 1);
-    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); }
-    else if (event.key === "Tab") onClose(false);
   }
 
   return createPortal(<>
