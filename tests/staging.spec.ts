@@ -1,12 +1,29 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { finished, prepare } from "./chat-helpers";
 import { phone } from "./mobile-helpers";
 import { env, ready, shot, stop, trialInstall, useRelayServer } from "./web-helpers";
 
 /* 시험 환경의 화면. 시험 표식을 단 실행 파일로 진짜 서버를 띄워 본다. */
 useRelayServer(trialInstall);
 
+test("/goal 시험 환경의 Codex는 목표를 해제한 뒤 다음 목표의 완료도 표시한다", async ({ page }) => {
+  const { chat, input, id, errors } = await prepare(page, { engine: "codex", projectPaths: [] }, ["자료를 확인해 주세요."]);
+  await expect(page.locator("html")).toHaveAttribute("data-environment", "staging");
+  const bar = chat.getByRole("group", { name: "현재 목표" });
+  await input.fill("/goal 표의 수치를 확인해 주세요. #천천히");
+  await input.press("Enter");
+  await expect(bar.getByRole("button", { name: /목표:/ })).toContainText("표의 수치를 확인");
+  await bar.getByRole("button", { name: "목표 중단" }).click();
+  await expect(bar).toHaveCount(0);
+  expect((await finished(page, id)).messages.at(-1).activity.goal.status).toBe("cleared");
+  await input.fill("/goal 문서 검토");
+  await input.press("Enter");
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("받은 말: 문서 검토");
+  expect((await finished(page, id)).messages.at(-1).activity.goal.status).toBe("complete");
+  expect(errors).toEqual([]);
+});
 
 test("설정에 시험 후보와 자료 세대, 검증 상태가 보인다", async ({ page }) => {
   await ready(page);

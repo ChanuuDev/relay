@@ -2,9 +2,9 @@ import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { MAX_CHAT_ASK_QUESTIONS } from "@relay/core";
 import { answerText, askQuestion, parseAnswerLine, type AskDesk, type AskReply, type RunAsks } from "./asks";
-import { askDetail, controlResponse, noticeResult, permissionResponse } from "./claude.engine";
+import { askDetail, controlResponse, noticeResult, permissionResponse, userLine } from "./claude.engine";
 import { QUESTION_TOOL, suggestRule } from "./permissions";
-import { clip, isRecord, oneLine, textOf } from "./progress";
+import { clip, GOAL_STOP, isRecord, oneLine, textOf } from "./progress";
 
 /**
  * 지킴이가 Claude Code의 표준 입력과 출력 사이에 서서 물음을 맡는다(지킴이가 물음을 맡는 실행에서만 쓴다).
@@ -50,6 +50,7 @@ type Question = { question?: unknown; header?: unknown; options?: unknown; multi
 export function claudeLive(options: ClaudeLiveOptions): { stop: () => void; unconsumed: (rest: string[]) => number } {
   const { stdin, desk, asks } = options;
   let talked = false, broken = false, closed = false, dropped = 0;
+  let clearingGoal = false;
   let closeAt: number | null = null;
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
   /** CLI가 준 요청 번호로 화면의 물음을 찾는다. CLI가 요청을 거둘 때 쓴다. */
@@ -63,6 +64,14 @@ export function claudeLive(options: ClaudeLiveOptions): { stop: () => void; unco
   const forward = (lines: string[]) => {
     for (const line of lines) {
       if (!line.trim()) continue;
+      if (line === GOAL_STOP && !clearingGoal) {
+        // interrupt만 보내면 --resume 때 목표가 되살아난다. 같은 세션에서 해제 응답까지 기다린다.
+        clearingGoal = true;
+        closeAt = null;
+        put(JSON.stringify({ type: "control_request", request_id: "relay-goal-stop", request: { subtype: "interrupt" } }) + "\n");
+        put(userLine("/goal clear"));
+        continue;
+      }
       const answer = parseAnswerLine(line);
       if (answer) { desk.answer(answer); continue; }
       if (!isUser(line)) continue;
@@ -112,6 +121,13 @@ export function claudeLive(options: ClaudeLiveOptions): { stop: () => void; unco
     if (line.includes('"type":"')) { try { event = JSON.parse(line); } catch { event = null; } }
     if (!isRecord(event)) { if (line) options.write(line); return; }
     const type = event.type;
+    if (clearingGoal && type === "result" && !event.parent_tool_use_id) {
+      if (event.subtype === "success" && typeof event.result === "string" && /^(Goal cleared:|No goal set\b)/.test(event.result)) {
+        options.write(JSON.stringify({ type: "relay.goal.cleared" }));
+        closeAt = Date.now();
+      }
+      return;
+    }
     try {
       if (type === "control_request" && isRecord(event.request) && event.request.subtype === "can_use_tool" && typeof event.request_id === "string") { canUse(event.request_id, event.request); return; }
       if (type === "control_cancel_request" && typeof event.request_id === "string") { const askId = byRequest.get(event.request_id); if (askId) desk.withdraw(askId); return; }

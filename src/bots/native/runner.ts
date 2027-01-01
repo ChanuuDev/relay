@@ -15,7 +15,7 @@ import type { Environment } from "./inventory-scan";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
 import { botHome, turnsDirectory } from "./home";
-import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type ClosedAsk, type EngineAsk, type EngineState } from "./progress";
+import { activityOf, botEnvironment, createEngineState, GOAL_PAUSE, GOAL_STOP, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type ClosedAsk, type EngineAsk, type EngineState } from "./progress";
 import { BEAT_FILE, beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, PIDS_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotRunScope, type BotStorage } from "./store";
 
@@ -177,6 +177,7 @@ type Live = {
   idleLimitMs: number;
   /** 물음을 지킴이가 맡는 실행이다(`run.json`의 asks). 아니면 실행기가 줄 파일에 옛 꼴의 답을 직접 적고, 답할 시간도 실행기가 잰다. */
   managed: boolean;
+  stoppingGoal?: Promise<boolean>;
   /** 쉬는 지킴이에게 넘기고 답을 기다리는 중이다. 지킴이가 맡았거나 실행기가 거둔 것이 확인되면 지운다. */
   handoff?: { warmer: Warmer; at: number; warm: WarmLaunch } | null;
 };
@@ -371,6 +372,34 @@ export class BotRunner {
     return this.store.run(created.id) ?? created;
   }
 
+  /** 사용자가 중단한 목표는 다음 세션 재개 때 다시 돌지 않도록 먼저 CLI에서 해제한다. */
+  async stopChat(runId: string): Promise<boolean> {
+    const run = this.store.run(runId);
+    if (run?.state !== "running") return this.stop(runId);
+    const entry = this.live.get(runId) ?? this.attach(run);
+    if (entry.stoppingGoal) return entry.stoppingGoal;
+    this.read(entry);
+    const goal = entry.engine.progress.goal;
+    if (!goal || (goal.status !== "active" && goal.status !== "starting") ||
+        (entry.bot.id !== "codex" && entry.bot.id !== "claude") || !this.tell(runId, GOAL_STOP + "\n")) return this.stop(runId);
+    entry.stoppingGoal = (async () => {
+      // 제어 응답이 없거나 CLI가 멎어도 사용자가 누른 중단은 반드시 실행한다.
+      const until = Date.now() + 2_000;
+      while (Date.now() < until && this.live.get(runId) === entry) {
+        await new Promise(resolve => setTimeout(resolve, 60));
+        this.read(entry);
+        if (entry.engine.progress.goal?.status === "cleared" || readExit(entry.dir)) break;
+      }
+      return this.stop(runId);
+    })();
+    return entry.stoppingGoal;
+  }
+
+  pauseGoal(runId: string): boolean {
+    const entry = this.live.get(runId);
+    return entry?.bot.id === "codex" && entry.engine.progress.goal?.status === "active" && !entry.stoppingGoal && this.tell(runId, GOAL_PAUSE + "\n");
+  }
+
   /** 차례를 멈춘다. 줄 서 있으면 띄우지 않고, 돌고 있으면 지킴이와 그 자식을 끝낸다. 멈췄으면 true다. */
   stop(runId: string): boolean {
     const run = this.store.run(runId);
@@ -379,7 +408,10 @@ export class BotRunner {
     this.manualResumes.delete(runId);
     const entry = this.live.get(runId) ?? (run.state === "running" ? this.attach(run) : null);
     if (run.state === "queued") {
-      const activity = run.activity?.rateLimit ? { ...run.activity, queued: false, waiting: undefined, rateLimit: undefined } : run.activity;
+      const activity: ChatActivity | null = run.activity?.rateLimit ? {
+        ...run.activity, queued: false, waiting: undefined, rateLimit: undefined,
+        ...(run.activity.goal ? { goal: { ...run.activity.goal, status: "stopped" } } : {}),
+      } : run.activity;
       const stopped = this.store.updateRun(runId, { state: "stopped", endedAt: this.now(), error: null, ...(activity !== run.activity ? { activity } : {}) });
       this.dropControl(runId);
       // 사용량 한도로 기다리던 차례면 그 전에 바꾼 파일이 있다.
@@ -625,7 +657,9 @@ export class BotRunner {
     };
     // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다. 일지의 열림·닫힘과 줄 파일의 답을 견줘, 아직 답하지 않은 물음만 남긴다.
     try {
-      if (run.resume && entry.bot.id === "antigravity" && readGuide(dir)?.compact) entry.engine.compactSession = run.sessionId;
+      const guide = readGuide(dir);
+      if (run.resume && entry.bot.id === "antigravity" && guide?.compact) entry.engine.compactSession = run.sessionId;
+      if (guide?.objective) entry.engine.progress.goal = { objective: guide.objective, status: "starting" };
       for (const line of readFileSync(controlFile(this.options.botsDirectory, run.id), "utf8").split("\n")) {
         const id = /"type":"control_response".*"request_id":"([^"]+)"/.exec(line)?.[1] ?? parseAnswerLine(line)?.ask;
         if (id) entry.engine.answered.add(id);
@@ -1081,6 +1115,7 @@ export class BotRunner {
   }
 
   private advance(entry: Live) {
+    if (entry.stoppingGoal) return;
     const stored = this.store.run(entry.run.id);
     // 다른 프로세스가 이미 끝냈다(멈춤 등).
     if (!stored || stored.state !== "running") {

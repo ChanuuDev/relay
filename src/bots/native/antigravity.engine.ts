@@ -51,10 +51,11 @@ function folders({ bot, home, cwd }: Workspace) {
   return paths;
 }
 
-export function antigravityArguments(turn: Workspace & Pick<EngineTurn, "sessionId" | "resume" | "files">, compact = false): string[] {
+export function antigravityArguments(turn: Workspace & Pick<EngineTurn, "sessionId" | "resume" | "files" | "goal">, compact = false): string[] {
   const { bot } = turn;
   const args = compact ? ["--print", "/compact"] : ["--input-format", "stream-json"];
   args.push("--output-format", "stream-json");
+  if (turn.goal?.action === "set") args.push("--disable-slash-commands=false");
   if (bot.level !== "full") args.push("--settings", turn.files.settings);
   if (turn.resume) args.push("--conversation", turn.sessionId);
   for (const folder of folders(turn)) args.push("--add-dir", folder);
@@ -152,7 +153,10 @@ export function reduceAntigravity(state: EngineState, line: string): void {
       pushPlan(state, planText(step.entries ?? step.plan, step.explanation));
       return;
     }
-    if (step.step_type === "user_input" && step.state === "DONE") progress.accepted = true;
+    if (step.step_type === "user_input" && step.state === "DONE") {
+      progress.accepted = true;
+      if (progress.goal?.status === "starting") progress.goal.status = "active";
+    }
     if (step.step_type === "agent_image" && step.state === "DONE") {
       responseImages(state, step.image_ids);
       return;
@@ -226,7 +230,8 @@ export const antigravityEngine: BotEngine = {
   command: (turn) => {
     if (turn.transport === "acp" && turn.bot.level === "full") return { args: antigravityAcpArguments(turn), stdin: acpInput({ sessionId: turn.resume ? turn.sessionId : null, cwd: turn.cwd ?? turn.home, model: turn.bot.model, effort: turn.bot.model ? turn.bot.effort : null, text: turn.text }) };
     const compact = turn.resume && turn.text === "/compact";
-    const text = turn.promptCommand ? `/${turn.promptCommand} ${turn.text}` : turn.text;
+    const text = turn.goal?.action === "set" ? `/goal ${turn.goal.objective}\n\n${turn.text}`
+      : turn.promptCommand ? `/${turn.promptCommand} ${turn.text}` : turn.text;
     return { args: antigravityArguments(turn, compact), settings: antigravitySettings(turn.bot, turn.attachments), stdin: compact ? "" : antigravityLine(text) };
   },
   reduce: reduceAntigravity,

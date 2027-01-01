@@ -10,6 +10,17 @@ import { activityOf, createEngineState, pushNote, pushTool } from "../src/bots/n
 import { fixture } from "./helpers";
 
 describe("채팅 코어", () => {
+  test("/goal 원격 실행은 사용자 목표와 유효한 상태를 함께 전달해야 한다", () => {
+    const report = (goal: unknown) => parseExecutionReport({
+      threadId: "thread", turnId: "turn", runId: "run", generation: 1, seq: 1,
+      event: { kind: "progress", activity: { tools: 0, notes: [], errors: [], goal } },
+    });
+    const goal = { objective: "표 검토", status: "active" };
+    expect(report(goal).event).toMatchObject({ activity: { goal } });
+    expect(() => report({ ...goal, status: "unknown" })).toThrow(/목표/);
+    expect(() => report({ ...goal, objective: "  " })).toThrow(/목표/);
+  });
+
   test("원격 서브에이전트의 중복 ID와 손상된 진행 기록을 거절한다", () => {
     const report = (subagents: unknown[]) => parseExecutionReport({
       threadId: "thread", turnId: "turn", runId: "run", generation: 1, seq: 1,

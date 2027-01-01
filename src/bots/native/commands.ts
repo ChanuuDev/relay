@@ -1,7 +1,7 @@
 import { closeSync, openSync, readdirSync, readFileSync, readSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { chatBuiltin, chatBuiltins, chatCommandName, chatCommandTokens, NATIVE_BOT_ENGINE_LABELS, nativeBotMcpServers, parseNativeBotInput, type ChatCommand, type ChatCommandsResponse, type NativeBot, type NativeBotEngine } from "@relay/core";
+import { chatBuiltin, chatBuiltins, chatCommandName, chatCommandTokens, chatGoalCommand, NATIVE_BOT_ENGINE_LABELS, nativeBotMcpServers, parseNativeBotInput, type ChatCommand, type ChatCommandsResponse, type NativeBot, type NativeBotEngine } from "@relay/core";
 import { RelayError } from "../../errors";
 import { ask, CLAUDE_ASK, isRecord, jsonLine, type EngineCli } from "./ask";
 import { BOT_ENGINES } from "./engines";
@@ -62,14 +62,11 @@ const CLAUDE_HINTS: Record<string, string> = { goal: GOAL.hint, batch: "[할 일
 /** 모델에게 가지 않고 CLI가 바로 처리하는 명령. 다른 글을 붙이지 않고 그대로 보낸다. */
 const BARE = new Set(["compact", "context", "usage", "recap"]);
 
-/** `/goal`을 명령으로 알지 못하는 에이전트에도 같은 명령을 보이고, 보낼 때 무엇을 하라는 뜻인지 적어 준다. */
-const goalItem = (): BotCommand => ({ kind: "command", ...GOAL });
-/** Claude Code가 받는 목표의 길이(4,000자)보다 조금 짧게 잡는다. 넘으면 명령 대신 안내로 보낸다. */
-const GOAL_LIMIT = 3_800;
-/** 조건 없이 부른 `/goal`(지금 목표 보기)이나 목표를 푸는 말. */
-const GOAL_BARE = /^(?:clear|stop|off|reset|none|cancel)?$/i;
-/** 말에 `/goal`이 있는지. 명시적으로 `deliveryMinutes`를 둔 경우 전달과 같은 시간 제한을 적용할 때 쓴다. */
-export const hasGoal = (said: string | undefined): boolean => Boolean(said && chatCommandTokens(said).some((token) => chatCommandName(token.value, (name) => name === GOAL.name)));
+/** 목표를 실행할 때만 전달과 같은 시간 제한을 적용한다. */
+export const hasGoal = (said: string | undefined): boolean => {
+  const goal = chatGoalCommand(said);
+  return goal?.action === "set" || goal?.action === "resume";
+};
 
 const ORIGINS: Record<string, string> = { "(user)": "내 스킬", "(project)": "프로젝트", "(claude.ai sync)": "claude.ai" };
 
@@ -327,7 +324,7 @@ export class BotCommands {
     const user = this.options.userHome ?? userHome();
     const env = this.options.accountEnv?.(bot.engine);
     const found = cli.path ? await (this.options.readCommands ? this.options.readCommands(bot, cli, home) : listed(bot, cli, home, env)).catch(() => null) : null;
-    const extra = bot.engine === "claude" ? claudeMcp(bot, user) : [...(bot.engine === "antigravity" ? antigravityCommands(bot, user) : []), goalItem()];
+    const extra = bot.engine === "claude" ? claudeMcp(bot, user) : bot.engine === "antigravity" ? antigravityCommands(bot, user) : bot.engine === "grok" ? [{ kind: "command" as const, ...GOAL }] : [];
     const builtins = chatBuiltins(bot.engine);
     return { items: arranged([...builtins, ...(found ?? []), ...extra]), failed: found === null };
   }
@@ -374,8 +371,8 @@ function noteLine(engine: NativeBotEngine, item: BotCommand): string | null {
   if (item.origin === "Inventory" && item.kind === "mcp")
     return `- /${item.name}: 인벤토리의 ${item.name.slice(4)} MCP 도구를 씁니다. 같은 이름의 개인 설정은 사용하지 않습니다.`;
   if (item.kind === "mcp") { const name = item.name.replace(/^mcp:/, ""); return `- /${item.name}: 「${name}」 MCP 서버의 도구를 써서 합니다.`; }
-  if (item.kind === "command" && item.name !== GOAL.name) return null;
-  if (item.kind === "command" && item.name === GOAL.name) return `- /goal: 이 말에서 /goal 뒤에 적은 것을 목표로 삼습니다. ${engine === "codex" ? "create_goal 도구가 있으면 그것으로 목표를 만들고, " : ""}목표를 이룰 때까지 다음 할 일을 스스로 정해 멈추지 않고 이어서 합니다. 이루었는지 직접 확인한 뒤에만 답을 마치고${engine === "codex" ? "(update_goal 도구가 있으면 목표를 끝냄으로 바꿉니다)" : ""}, 사람의 결정이 꼭 필요할 때만 멈춰 무엇이 필요한지 적습니다.`;
+  if (item.kind === "command") return engine === "grok" && item.name === GOAL.name
+    ? "- /goal: 이 말에서 /goal 뒤에 적은 것을 목표로 삼습니다. 목표를 이룰 때까지 다음 할 일을 스스로 정해 멈추지 않고 이어서 합니다. 이루었는지 직접 확인한 뒤에만 답을 마치고, 사람의 결정이 꼭 필요할 때만 멈춰 무엇이 필요한지 적습니다." : null;
   if (engine === "claude") return `- /${item.name}: Skill 도구로 「${item.name}」 스킬을 불러 그 지침대로 합니다.`;
   return `- /${item.name}: 「${item.name}」 스킬의 지침${item.file ? `(${item.file})` : ""}을 읽고 그대로 합니다.`;
 }
@@ -388,6 +385,11 @@ export type CommandText = { text: string; again: string; control?: boolean; prom
  * CLI는 글 맨 앞의 `/스킬`만 스스로 펼치므로(Codex는 `$스킬`), 가운데에 적은 것은 무엇을 하라는 뜻인지 글 끝에 적어 준다.
  */
 export function applyChatCommands(engine: NativeBotEngine, composed: string, said: string, items: readonly BotCommand[]): CommandText {
+  const goal = engine !== "grok" && chatGoalCommand(said);
+  if (goal && goal.action !== "set") {
+    const text = goal.action === "get" ? "/goal" : `/goal ${goal.action}`;
+    return { text, again: text, control: true };
+  }
   const names = new Map<string, BotCommand>();
   for (const item of items) if (!item.off) { for (const alias of item.aliases ?? []) if (!names.has(alias)) names.set(alias, item); }
   for (const item of items) if (!item.off) names.set(item.name, item);
@@ -395,32 +397,36 @@ export function applyChatCommands(engine: NativeBotEngine, composed: string, sai
     const name = chatCommandName(token.value, (value) => names.has(value));
     return name ? [{ start: token.start, end: token.start + 1 + name.length, item: names.get(name)!, name }] : [];
   });
-  if (!used.length) return { text: composed, again: composed };
+  // 목표는 지침·첨부와 분리해 엔진이 직접 등록한다. Codex의 첫 차례에는 스킬이 치환된 실제 요청도 필요하다.
+  if (goal && engine !== "codex") composed = composed.replace(said, "").trim();
+  if (!used.length && !goal) return { text: composed, again: composed };
   if (engine === "codex") {
     let text = said;
     for (const { start, end, item } of [...used].reverse()) if (item.kind === "skill" && item.origin !== "Inventory") text = `${text.slice(0, start)}$${item.name}${text.slice(end)}`;
-    const notes = new Set(used.filter(({ item }) => item.origin === "Inventory" || (item.kind === "command" && item.name === GOAL.name))
+    if (goal) text = text.trim().replace(/^\/goal\s+/i, "");
+    const notes = new Set(used.filter(({ item }) => item.origin === "Inventory")
       .map(({ item }) => noteLine(engine, item)));
     const command = chatBuiltin(engine, said);
     if (command && CODEX_REQUESTS[command.name]) notes.add(`- /${command.name}: ${CODEX_REQUESTS[command.name]}`);
     const whole = `${composed.replace(said, () => text)}${notes.size ? `\n\n${NOTE_HEAD}\n${[...notes].join("\n")}` : ""}`;
     return { text: whole, again: whole };
   }
-  const first = used[0]!;
-  // `/pdf로`처럼 조사가 붙었으면 CLI가 이름을 알아보지 못한다. 가운데에 적은 것처럼 안내한다.
-  const heads = first.start === 0 && first.item.kind !== "mcp" && /^(?:\s|$)/.test(said.slice(first.end)) && composed.startsWith(said);
-  if (heads && first.item.kind === "command" && BARE.has(first.item.name)) return { text: said, again: composed, control: true };
-  const goal = first.item.kind === "command" && first.item.name === GOAL.name;
-  if (heads && goal && engine === "claude" && GOAL_BARE.test(said.slice(first.end).trim())) return { text: said, again: composed, control: true };
-  // 목표는 글 전체가 조건이 된다. 너무 길면 CLI가 받지 않으므로 안내로 보낸다. `/goal`을 모르는 에이전트에도 안내로 보낸다.
-  const direct = heads && first.item.origin !== "Inventory" && !(goal && (engine !== "claude" || composed.length > GOAL_LIMIT));
   const noted = (list: typeof used) => {
     const lines = [...new Set(list.map(({ item }) => noteLine(engine, item)).filter((line): line is string => line !== null))];
     return lines.length ? `${composed}\n\n${[NOTE_HEAD, ...lines].join("\n")}` : composed;
   };
+  const first = used[0];
+  if (goal || !first) {
+    const text = noted(used);
+    return { text, again: text };
+  }
+  // `/pdf로`처럼 조사가 붙었으면 CLI가 이름을 알아보지 못한다. 가운데에 적은 것처럼 안내한다.
+  const heads = first.start === 0 && first.item.kind !== "mcp" && /^(?:\s|$)/.test(said.slice(first.end)) && composed.startsWith(said);
+  if (heads && first.item.kind === "command" && BARE.has(first.item.name)) return { text: said, again: composed, control: true };
+  const direct = heads && first.item.origin !== "Inventory" && first.item.name !== GOAL.name;
   // 봇 지침·인벤토리를 붙인 뒤에도 CLI의 요청형 명령은 첫 단어여야 한다.
   const prompt = first.start === 0 && first.item.kind === "command" && /^(?:\s|$)/.test(said.slice(first.end))
-    && (engine === "claude" && Object.hasOwn(CLAUDE_COMMANDS, first.item.name) && !goal && !BARE.has(first.item.name)
+    && (engine === "claude" && Object.hasOwn(CLAUDE_COMMANDS, first.item.name) && first.item.name !== GOAL.name && !BARE.has(first.item.name)
       || engine === "antigravity" && ["grill-me", "browser", "swarm"].includes(first.item.name));
   if (prompt) {
     const text = noted(used.slice(1));

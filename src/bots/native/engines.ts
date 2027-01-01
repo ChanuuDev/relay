@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatContext, NativeBot, NativeBotEngine } from "@relay/core";
+import type { ChatAttachment, ChatContext, ChatGoalCommand, NativeBot, NativeBotEngine } from "@relay/core";
 import { antigravityEngine } from "./antigravity.engine";
 import { claudeEngine } from "./claude.engine";
 import { codexEngine } from "./codex.engine";
@@ -18,6 +18,7 @@ export type EngineTurn = {
   /** 사용자가 이번 차례에 직접 지정한 실행 방식과 CLI 내장 명령. */
   mode?: "plan" | "review";
   promptCommand?: string;
+  goal?: ChatGoalCommand;
   sessionId: string;
   resume: boolean;
   attachments: readonly ChatAttachment[];

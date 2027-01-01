@@ -1,5 +1,5 @@
 import { invalid } from "./errors.js";
-import { isChatUploadId, type ChatActivity, type ChatAnswerInput, type ChatAttachment } from "./chat.js";
+import { CHAT_GOAL_STATUSES, MAX_CHAT_TEXT, isChatUploadId, type ChatActivity, type ChatAnswerInput, type ChatAttachment } from "./chat.js";
 import { NATIVE_BOT_ENGINES, NATIVE_BOT_LEVELS, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel, type NativeBotRate } from "./native-bot.js";
 import { parseBotScheduleRoom, type BotSchedule } from "./bot-schedule.js";
 import type { ChatTargetOption } from "./chat-routing.js";
@@ -210,6 +210,10 @@ function parseActivity(value: unknown): ChatActivity | null {
   const item = object(value, "activity", 1_000_000);
   if (!item) return null;
   if (!Array.isArray(item.notes) || !Array.isArray(item.errors) || typeof item.tools !== "number") invalid("activity: 진행 과정 형식이 아닙니다.");
+  if (item.goal !== undefined) {
+    const goal = record(item.goal, "목표");
+    if (!text(goal.objective, "목표", MAX_CHAT_TEXT * 2).trim() || !CHAT_GOAL_STATUSES.some(status => status === goal.status)) invalid("목표의 내용 또는 상태가 잘못되었습니다.");
+  }
   if (item.subagents !== undefined) {
     const ids = new Set<string>();
     for (const value of list(item.subagents, "activity.subagents", 32)) {

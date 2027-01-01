@@ -40,6 +40,7 @@ type Reply = { behavior?: string; message?: string; updatedInput?: { answers?: R
 type Line = { type?: string; request_id?: string; request?: { subtype?: string }; message?: { content?: Array<{ text?: string }> }; response?: { request_id?: string; response?: Reply } };
 const words: string[] = [];
 let followUpHint = "";
+let goal = "", interrupted = false;
 const answers = new Map<string, string>();
 /** 요청마다 받은 답의 수와 첫 답. 진짜 CLI는 첫 답만 쓴다. 답이 두 번 오면 여기 수로 드러난다. */
 const replies = new Map<string, number>();
@@ -63,8 +64,22 @@ if (live) {
         const line = JSON.parse(buffer.slice(0, newline)) as Line;
         buffer = buffer.slice(newline + 1);
         if (line.type === "user") {
-          words.push(line.message?.content?.[0]?.text ?? "");
+          const blocks = line.message?.content ?? [];
+          const last = blocks.at(-1)?.text ?? "";
+          if (!words.length && blocks.length === 2 && last.startsWith("/goal ")) {
+            if (!blocks[0]?.text?.includes("[현재 실행]")) throw new Error("missing goal context");
+            goal = last.slice(6);
+          }
+          if (interrupted && last === "/goal clear") {
+            process.stdout.write(JSON.stringify({ type: "result", subtype: "success", result: "Goal cleared: " + goal }) + "\n");
+            return;
+          }
+          words.push(!words.length && goal ? last : blocks[0]?.text ?? "");
           followUpHint = line.message?.content?.[1]?.text ?? "";
+        }
+        else if (line.type === "control_request" && line.request?.subtype === "interrupt") {
+          interrupted = true;
+          process.stdout.write(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true }) + "\n");
         }
         else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models, commands } } })}\n`);
         else if (line.type === "control_request" && line.request?.subtype === "get_usage") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
@@ -102,6 +117,7 @@ if (said.includes("#notice")) {
   await sleep(500);
 }
 emit({ type: "system", subtype: "init", session_id: session, model: using, apiKeySource: "none", claude_code_version: "0.0.0-fake" });
+if (goal) emit({ type: "assistant", message: { model: "<synthetic>", content: [{ type: "text", text: "Goal set: " + goal }] } });
 emit({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1796964600, unifiedWindows: { five_hour: { utilization: 0.1 } } } });
 emit({ type: "assistant", message: { model: using, usage: { input_tokens: 2, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 4_998 }, content: [{ type: "text", text: "살펴보겠습니다." }] }, parent_tool_use_id: null });
 emit({ type: "assistant", message: { model: using, content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "C:/relay/demo/SOUL.md" } }] }, parent_tool_use_id: null });

@@ -665,7 +665,7 @@ export class ChatExecutor {
     if (!entry) return control.kind === "recheck" ? "이 PC에 실행 기록이 남아 있지 않습니다. 파일을 직접 확인해 주세요." : over;
     if (control.kind === "stop") {
       // 바뀐 파일을 다 세어 끝을 알린 뒤에 답한다. 그 전에 답하면 화면에는 아직 답하는 중으로 보인다.
-      if (entry.external) { if (!entry.outcome) await this.stopExternal(entry); } else { await entry.ready; this.runner.stop(control.runId); await this.runner.counted(control.runId); }
+      if (entry.external) { if (!entry.outcome) await this.stopExternal(entry); } else { await entry.ready; await this.runner.stopChat(control.runId); await this.runner.counted(control.runId); }
       await this.flush(entry, true);
       return null;
     }

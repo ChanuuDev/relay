@@ -13,7 +13,7 @@ const local: BotRunScope = { memory: true, workDir: null, room: null, space: nul
 export type GuideState = { summary?: ChatActivity["guide"]; scope: string; revision: string; own: string; refs: References; room: References; topic: string[] };
 type GuideFile = {
   policy: string; account: string; stamp: string; control: boolean; warm: string;
-  fresh?: GuideState; resumed?: GuideState; compact?: boolean;
+  fresh?: GuideState; resumed?: GuideState; compact?: boolean; objective?: string;
 };
 
 export function guideScope(bot: NativeBot, scope = local, digest: string, account: string) {
@@ -37,6 +37,8 @@ export function noteRead(dir: string, id: string, name: string, version: string)
 
 export function acceptedGuide(dir: string, run: BotRun): GuideState | undefined {
   if (!run.accepted && run.state !== "done") return;
+  // 강제 종료로 CLI의 해제를 확인할 수 없으면 그 세션의 목표가 다음 메시지에서 되살아나지 않게 한다.
+  if (run.activity?.goal?.status === "stopped") return;
   try {
     const guide = readGuide(dir);
     const state = run.resume ? guide?.resumed : guide?.fresh;
@@ -89,10 +91,11 @@ export function guideCurrent(root: string, dir: string, run: BotRun, bot: Native
 
 export function prepareTurnGuide(input: {
   dir: string; root: string; bot: NativeBot; home: string; scope?: BotRunScope; kind: BotRunKind; ask: boolean; deliveryId?: string | null;
-  inventory: Effective; account?: string; scopeKey: string; prior?: GuideState; control?: boolean; request: string; recent: string;
+  inventory: Effective; account?: string; scopeKey: string; prior?: GuideState; control?: boolean; request: string; recent: string; objective?: string;
 }) {
   const { root, bot, home, scope = local, scopeKey, prior, control, inventory } = input;
   const metadata: GuideFile = { policy: policy(bot), account: versionOf(input.account ?? ""), stamp: "", warm: "", control: !!control };
+  if (input.objective) metadata.objective = input.objective;
   const file = path.join(input.dir, "guide.json");
   if (control) {
     if (bot.engine === "antigravity" && input.request.trim() === "/compact") metadata.compact = true;

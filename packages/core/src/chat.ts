@@ -73,11 +73,16 @@ export type ChatSubagent = {
   truncated?: boolean;
 };
 
+export const CHAT_GOAL_STATUSES = ["starting", "active", "paused", "blocked", "usageLimited", "budgetLimited", "complete", "cleared", "ended", "stopped"] as const;
+export type ChatGoal = { objective: string; status: (typeof CHAT_GOAL_STATUSES)[number] };
+
 /**
  * 봇이 답을 만드는 동안 한 일. 답의 마지막 글을 뺀 중간 글(notes)과 도구 호출 수, 방금 쓴 도구, 오류 줄이다.
  * steps는 같은 내용을 일어난 순서대로 늘어놓은 것이다(옛 기록에는 없다).
  */
 export type ChatActivity = {
+  /** 사용자에게 보여 줄 조건만 보낸다. 실행 지침이나 에이전트의 세션 ID는 포함하지 않는다. */
+  goal?: ChatGoal;
   /** 수락된 실행의 기본 스킬 전달 정보. 지침과 기억 원문은 전송하지 않는다. */
   guide?: { memory: boolean; bot: number; project: number; room: number; incomplete: boolean };
   /** 대기 중인 말에만 보관하고 실행을 시작할 때 차례에 옮긴다. */

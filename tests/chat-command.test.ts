@@ -7,7 +7,7 @@ import { antigravityCommands, applyChatCommands, BotCommands, claudeCommands, cl
 import { fileScore, findBotFiles, forgetBotFiles } from "../src/bots/native/files";
 import { absoluteQuery, commandSections, folderToken, insertToken, listingHits, matchRange, recentCommands, rememberCommand, withoutMention } from "../src/web/lib/chat-complete";
 import { cleanup as remove, temporary as fresh } from "./helpers";
-import { chatBuiltin, chatBuiltins } from "@relay/core";
+import { chatBuiltin, chatBuiltins, chatGoalCommand } from "@relay/core";
 import { commandTune } from "../src/web/lib/chat-tune";
 
 const made: string[] = [];
@@ -209,27 +209,32 @@ describe("봇에게 보낼 글", () => {
     expect(applyChatCommands("claude", `/compact${note}`, "/compact", items).text).toBe("/compact");
   });
 
-  test("/goal은 Claude Code에 그대로 보내고, 조건이 없거나 너무 길면 달리 보낸다", () => {
+  test("/goal은 첫 단어만 명령으로 읽고, 조건과 제어 명령을 구분한다", () => {
     const list: BotCommand[] = [...items, { kind: "command", name: "goal", description: "" }];
     const said = "/goal 테스트가 모두 통과할 때까지 고쳐 줘";
-    const { text, again } = applyChatCommands("claude", said + note, said, list);
-    expect(text).toBe(said + note);
-    expect(again).toContain("[커맨드 — Relay Chat]\n- /goal: 이 말에서 /goal 뒤에 적은 것을 목표로 삼습니다.");
-    // 지금 목표를 보거나 푸는 말에 안내를 붙이면 그 안내가 목표가 된다.
-    for (const bare of ["/goal", "/goal clear"]) expect(applyChatCommands("claude", bare + note, bare, list).text).toBe(bare);
-    const long = `/goal ${"길게 적은 조건 ".repeat(600)}`;
-    expect(applyChatCommands("claude", long, long, list).text).toContain("[커맨드 — Relay Chat]\n- /goal:");
-    expect(applyChatCommands("claude", "이 일을 /goal 로 해 줘", "이 일을 /goal 로 해 줘", list).text).toContain("- /goal:");
+    expect(chatGoalCommand("  /goal 한 줄\n두 줄  ")).toEqual({ action: "set", objective: "한 줄\n두 줄" });
+    for (const [command, action] of [["", "get"], ["status", "get"], ["pause", "pause"], ["resume", "resume"], ["stop", "clear"], ["cancel", "clear"]] as const)
+      expect(chatGoalCommand("/goal " + command)).toEqual({ action });
+    for (const engine of ["codex", "claude", "antigravity"] as const) {
+      for (const bare of ["/goal", "/goal clear"]) expect(applyChatCommands(engine, bare + note, bare, [])).toEqual({ text: bare, again: bare, control: true });
+      const example = "이 일을 /goal 로 해 줘";
+      expect(applyChatCommands(engine, example, example, list).text).toBe(example);
+    }
+    expect(applyChatCommands("claude", said + note, said, list).again).toBe(note.trim());
     expect(hasGoal(said)).toBe(true);
-    for (const other of [undefined, "goal", "src/goal 파일", "/goals"]) expect(hasGoal(other)).toBe(false);
+    for (const other of [undefined, "goal", "src/goal 파일", "/goals", "/goal clear", "예시 /goal 작업", "/goal", "/goal.md"]) expect(hasGoal(other)).toBe(false);
   });
 
-  test("/goal을 명령으로 모르는 에이전트에는 무엇을 하라는 뜻인지 적는다", () => {
+  test("/goal의 스킬은 유지하고 네이티브 목표를 안내문으로 대체하지 않는다", () => {
     const list: BotCommand[] = [...items, { kind: "command", name: "goal", description: "" }], said = "/goal /pdf 로 보고서를 끝내 줘";
     const codex = applyChatCommands("codex", said + note, said, list).text;
-    expect(codex.startsWith(`/goal $pdf 로 보고서를 끝내 줘${note}\n\n[커맨드 — Relay Chat]\n- /goal:`)).toBe(true);
-    expect(codex).toContain("create_goal");
-    for (const engine of ["grok", "antigravity"] as const) { const { text } = applyChatCommands(engine, said, said, list); expect(text).toContain("- /goal:"); expect(text).not.toContain("create_goal"); }
+    expect(codex).toBe(`$pdf 로 보고서를 끝내 줘${note}`);
+    for (const engine of ["claude", "antigravity"] as const) {
+      const { text } = applyChatCommands(engine, said + note, said, list);
+      expect(text).toContain("- /pdf:");
+      expect(text).not.toContain("- /goal:");
+    }
+    expect(applyChatCommands("grok", said, said, list).text).toContain("- /goal:");
   });
 
   test("Codex에는 `$이름`으로 바꿔 보낸다", () => {

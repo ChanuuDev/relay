@@ -370,7 +370,7 @@ test("한글을 조합하는 동안의 Enter는 보내지 않고, 서식 줄에�
   expect(reply).toMatchObject({ role: "assistant", state: "done", text: expect.stringContaining("한글") });
 });
 
-test("/goal을 치면 목록에 나오고, 골라 보내면 Claude Code가 받는 글이 그대로 /goal로 시작한다", async ({ page }) => {
+test("/goal을 치면 목록에 나오고, Claude Code가 명령 블록으로 받는다", async ({ page }) => {
   const { chat, input, agent } = await prepare(page);
   await input.click();
   await page.keyboard.type("/go");
@@ -388,6 +388,48 @@ test("/goal을 치면 목록에 나오고, 골라 보내면 Claude Code가 받�
   await input.click();
   await page.keyboard.type("/goal");
   await expect(list.getByRole("option", { name: /\/goal/ })).toBeVisible();
+});
+
+for (const [engine, command, status] of [
+  ["codex", "pause", "paused"], ["claude", "clear", "cleared"], ["antigravity", "stop", "stopped"],
+] as const) test(`/goal ${engine} 실행 중 ${command} 명령은 해당 목표만 제어한다`, async ({ page }) => {
+  const { chat, input, id, errors } = await prepare(page, { engine }, ["검토할 자료를 정리해 주세요."]);
+  const objective = "검토가 끝나면 변경된 항목을 정리해 주세요. #slow";
+  const send = async (text: string) => {
+    await input.click(); await page.keyboard.insertText(text); await page.keyboard.press("Enter");
+  };
+  await send("/goal " + objective);
+  const bar = chat.getByRole("group", { name: "현재 목표" });
+  await expect(bar.getByRole("button", { name: /목표:/ })).toContainText(objective, { timeout: 20_000 });
+  await send("/goal " + command);
+  await expect(bar).toHaveCount(0);
+  const detail = await finished(page, id);
+  expect(detail.messages.at(-1).activity.goal).toEqual({ status, objective });
+  expect(errors).toEqual([]);
+});
+
+test("/goal 자동 후속 차례의 조건을 펼치고 접은 뒤 중단한다", async ({ page }) => {
+  const { chat, input, id, errors } = await prepare(page, { engine: "codex" }, ["보고서의 검토 순서를 정리해 주세요."]);
+  const objective = "보고서의 수치와 합계를 대조하고 모든 표에서 같은 기준을 사용했는지 확인해 주세요.";
+  await input.click(); await page.keyboard.insertText("/goal " + objective); await page.keyboard.press("Enter");
+  const bar = chat.getByRole("group", { name: "현재 목표" });
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("다음 단계 확인 중", { timeout: 20_000 });
+  const title = bar.getByRole("button", { name: /목표:/ });
+  await expect(title).toContainText(objective);
+  await expect(bar).not.toContainText("[현재 실행]");
+  await title.click();
+  await expect(title).toHaveAttribute("aria-expanded", "true");
+  await expect(bar.locator("p")).toHaveText(objective);
+  await title.click();
+  await expect(title).toHaveAttribute("aria-expanded", "false");
+  await shot(chat.locator(".chat-stage"), "goal-active");
+  await bar.getByRole("button", { name: "목표 중단" }).click();
+  await expect(bar).toHaveCount(0);
+  const detail = await finished(page, id);
+  expect(detail.messages.at(-1).activity.goal).toEqual({ status: "cleared", objective });
+  await expect(chat.getByRole("button", { name: "보내기", exact: true })).toBeVisible();
+  await shot(chat.locator(".chat-stage"), "goal-stopped");
+  expect(errors).toEqual([]);
 });
 
 test("투명도를 줄이면 흐림 없이도 경계와 입력창이 읽기 쉽게 보인다", async ({ page }) => {

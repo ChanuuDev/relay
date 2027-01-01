@@ -228,6 +228,31 @@ test("chat-question: 봇의 질문에 선택지를 골라 답하고, 직접 적�
   expect(errors).toEqual([]);
 });
 
+test("/goal 모바일의 긴 목표를 읽고 중단한다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const { id } = await seedChat(page, ["검토할 문서를 확인해 주세요."], undefined, "codex");
+  await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openMobile(page);
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말");
+  await expect(chat.locator(".chat-msg")).toHaveCount(2);
+  const objective = "문서의 모든 표에서 누락된 값이 없는지 확인하고 검토한 항목을 요약해 주세요.";
+  await input.tap(); await page.keyboard.insertText("/goal " + objective);
+  await chat.getByRole("button", { name: "보내기", exact: true }).tap();
+  const bar = chat.getByRole("group", { name: "현재 목표" });
+  await expect(bar.getByRole("button", { name: /목표:/ })).toBeVisible({ timeout: 20_000 });
+  await bar.getByRole("button", { name: /목표:/ }).tap();
+  await expect(bar.locator("p")).toHaveText(objective);
+  const stop = bar.getByRole("button", { name: "목표 중단" });
+  expect((await stop.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await fits(page);
+  await shot(page, "goal-mobile");
+  await stop.tap();
+  await expect(bar).toHaveCount(0);
+  expect((await finished(page, id)).messages.at(-1).activity.goal.status).toBe("cleared");
+  expect(errors).toEqual([]);
+});
+
 test("chat-text: 명령을 골라 넣고, 그림을 크게 보고, 답을 복사한다", async ({ page }) => {
   const errors = watchErrors(page);
   await grantClipboard(page.context());

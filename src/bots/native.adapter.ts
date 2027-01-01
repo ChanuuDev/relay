@@ -3,7 +3,7 @@ import { inventoryRun } from "./native/inventory-run";
 import type { Environment } from "./native/inventory-scan";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { botDeliveryMessage, chatBuiltin, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotScheduleWaiting, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine, type NativeBotTurnKind } from "@relay/core";
+import { botDeliveryMessage, chatBuiltin, chatCommandTokens, chatGoalCommand, chatGoalError, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotScheduleWaiting, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine, type NativeBotTurnKind } from "@relay/core";
 import type { ChatStore } from "../chat/chat.store";
 import type { NativeBotConfig } from "../config";
 import { RelayError } from "../errors";
@@ -171,7 +171,7 @@ export class NativeBotAdapter implements BotAdapter {
   }
 
   private previous(thread: string, session: string) {
-    const run = this.store.runsForThread(thread).findLast(r => r.sessionId === session && (r.accepted || r.state === "done"));
+    const run = this.store.runsForThread(thread).findLast(r => r.sessionId === session && (r.accepted || r.state === "done" || r.activity?.goal?.status === "stopped"));
     return run && acceptedGuide(this.runner.dir(run), run);
   }
 
@@ -448,8 +448,9 @@ export class NativeBotAdapter implements BotAdapter {
     const cli = this.catalog.cli(bot.engine);
     if (!cli.path) return { state: "failed", error: cli.reason ?? `${NATIVE_BOT_ENGINE_LABELS[bot.engine]} CLI를 찾지 못했습니다.` };
     const inventory = inventoryRun(this.inventoryEnvironment(turn.cwd), bot);
-    const worded = await this.worded(bot, turn.text, turn.said, home, inventory);
-    const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
+    const worded: CommandText = turn.kind !== "chat" && chatGoalCommand(turn.said)
+      ? { text: turn.text, again: turn.text } : await this.worded(bot, turn.text, turn.said, home, inventory);
+    const limitMs = turn.deliveryId ? this.deliveryLimitMs : this.turnLimitMs;
     return this.enqueueTurn({
       ...turn, cli: { ...cli, path: cli.path }, inventory, limitMs, control: worded.control, promptCommand: worded.promptCommand,
       text: worded.control ? worded.text : worded.again, fresh: withContext(turn.context, worded.again), recent: turn.context,
@@ -466,6 +467,13 @@ export class NativeBotAdapter implements BotAdapter {
     const cwd = turn.cwd ?? home;
     const engine = BOT_ENGINES[bot.engine];
     const command = turn.kind === "chat" ? chatBuiltin(bot.engine, turn.said ?? "")?.name : null;
+    const goal = command === "goal" ? chatGoalCommand(turn.said) ?? undefined : undefined;
+    if (goal) {
+      const error = chatGoalError(bot.engine, goal, !!turn.attachments.length);
+      if (error) return { state: "failed", error };
+      if (goal.action !== "set" && bot.engine === "antigravity")
+        return { state: "failed", error: "Antigravity는 실행 중인 목표만 채팅에서 확인하고 중단할 수 있습니다." };
+    }
     const mode = command === "plan" || command === "review" ? command : undefined;
     const promptCommand = turn.kind === "chat" ? turn.promptCommand : undefined;
     const identity = () => guideScope(bot, turn.scope, inventory.effective.digest, this.options.accountKey?.(bot.engine) ?? "");
@@ -478,32 +486,35 @@ export class NativeBotAdapter implements BotAdapter {
     if (resume && !control) tries.push({ sessionId: randomUUID(), resume: false, text: turn.fresh });
     // agy 정리는 원래 전송 방식과 관계없이 같은 대화 ID에 단독으로 실행한다.
     const agyCompact = bot.engine === "antigravity" && control && turn.text === "/compact";
-    const acp = !agyCompact && !mode && !promptCommand && usesAcp(this.options.config, bot, turn.kind);
+    const acp = !agyCompact && !mode && !promptCommand && !goal && usesAcp(this.options.config, bot, turn.kind);
     const allowed = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind);
     const asks = { permission: (!hosted || turn.ask) && allowed.permission, question: turn.ask && allowed.question };
     return this.runner.enqueue({
       ...(turn.runId ? { id: turn.runId } : {}), bot, ...(turn.scope ? { scope: turn.scope } : {}),
       kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
-      ...(turn.limitMs ? { limitMs: turn.limitMs } : {}), inventorySaid: turn.ask && !control ? turn.said : undefined,
+      // 일반 답변의 제한 시간을 상속하지 않는다. 명시한 장시간 작업 제한과 무응답 감시는 유지한다.
+      limitMs: turn.kind === "chat" && hasGoal(turn.said) ? this.deliveryLimitMs ?? (goal ? 0 : undefined) : turn.limitMs,
+      inventorySaid: turn.ask && !control ? turn.said : undefined,
       plan: (files) => {
         if (scopeKey !== identity()) throw new Error("대기 중 실행 계정이 바뀌었습니다. 다시 보내세요.");
         const render = prepareTurnGuide({
           dir: files.dir, root: this.options.botsDirectory, bot, home, scope: turn.scope, kind: turn.kind, ask: turn.ask, deliveryId: turn.deliveryId,
           inventory: inventory.effective, account: this.options.accountKey?.(bot.engine), scopeKey, prior, control, request: turn.said ?? turn.text, recent: turn.recent,
+          objective: goal?.action === "set" ? goal.objective : undefined,
         });
         const commandFor = inventory.prepare(files.dir, control);
         const built = (transport?: "acp") => tries.map((item, index) => {
           const made = commandFor(engine.command, {
             bot, home, cwd, title: turn.title, text: render(item.text, item.resume, !item.resume && turn.fresh !== turn.text),
             sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: asks.permission, question: asks.question,
-            ...(mode ? { mode } : {}), ...(promptCommand ? { promptCommand } : {}),
+            ...(mode ? { mode } : {}), ...(promptCommand ? { promptCommand } : {}), ...(goal ? { goal } : {}),
             ...(transport ? { transport } : {}),
             files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
           });
           return { ...made, args: [...(cli.prefix ?? []), ...made.args], text: made.stdin, sessionId: item.sessionId };
         });
         const attempts = built(acp ? "acp" : undefined);
-        const warm = !hosted && !control && !mode && !inventory.effective.digest && bot.engine === "codex" && turn.kind === "chat"
+        const warm = !hosted && !control && !mode && !goal && !inventory.effective.digest && bot.engine === "codex" && turn.kind === "chat"
           ? { warm: { files: [path.join(home, "AGENTS.md")], paths: [home, ...bot.projectPaths] } } : {};
         return { command: cli.path, cwd, live: engine.live && !agyCompact, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
       },
@@ -527,8 +538,11 @@ export class NativeBotAdapter implements BotAdapter {
     const plain = { text: composed, again: composed };
     // 목록을 읽지 못해도 정리 요청을 일반 프롬프트로 보내거나 새 세션으로 재시도하지 않는다.
     if (said?.trim() === "/compact" && (bot.engine === "codex" || bot.engine === "claude" || bot.engine === "antigravity")) return { text: "/compact", again: composed, control: true };
-    if (!said || !chatCommandTokens(said).length) return plain;
-    try { return applyChatCommands(bot.engine, composed, said, (inventory ?? inventoryRun(this.inventoryEnvironment(), bot)).commands(await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot)))); } catch { return plain; }
+    if (!said) return plain;
+    const goal = bot.engine !== "grok" && chatGoalCommand(said);
+    if (!goal && !chatCommandTokens(said).length) return plain;
+    if (goal && (goal.action !== "set" || !chatCommandTokens(goal.objective).length)) return applyChatCommands(bot.engine, composed, said, []);
+    try { return applyChatCommands(bot.engine, composed, said, (inventory ?? inventoryRun(this.inventoryEnvironment(), bot)).commands(await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot)))); } catch { return goal ? applyChatCommands(bot.engine, composed, said, []) : plain; }
   }
 
   async chatSend(request: BotChatSendRequest): Promise<BotChatReceipt> {
@@ -539,7 +553,7 @@ export class NativeBotAdapter implements BotAdapter {
     const known = textOf(request.externalRef?.sessionId);
     // 전달로 시작한 채팅에서 이어 말하면 그 전달의 일이다. 끝나면 전달의 상태도 따라온다.
     const deliveryId = textOf(request.externalRef?.deliveryId);
-    const limitMs = deliveryId || hasGoal(request.said) ? this.deliveryLimitMs : this.turnLimitMs;
+    const limitMs = deliveryId ? this.deliveryLimitMs : this.turnLimitMs;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
       text, again, control, promptCommand, inventory, said: request.said, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
@@ -583,6 +597,14 @@ export class NativeBotAdapter implements BotAdapter {
   async sayTo(run: BotRun | null, request: Pick<BotChatSayRequest, "text" | "said" | "attachments">): Promise<{ ok: boolean; error?: string }> {
     const bot = run ? this.runner.settings(run) : null;
     if (!run || !bot) return { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
+    const goal = bot.engine !== "grok" ? chatGoalCommand(request.said) : null;
+    if (goal) {
+      const error = chatGoalError(bot.engine, goal, !!request.attachments.length);
+      if (error) return { ok: false, error };
+      if (goal.action === "pause" && bot.engine === "codex" && this.runner.pauseGoal(run.id)) return { ok: true };
+      if (goal.action === "clear" && (run.activity?.goal?.status === "active" || run.activity?.goal?.status === "starting"))
+        return { ok: await this.runner.stopChat(run.id) };
+    }
     if (bot.engine === "antigravity" && request.said?.trim() === "/compact") return { ok: false, error: "답이 끝난 뒤 컨텍스트를 정리해 주세요." };
     if (chatBuiltin(bot.engine, request.said ?? "")) return { ok: false, error: "답이 끝난 뒤 명령을 보내 주세요." };
     if (!BOT_ENGINES[bot.engine].live) return { ok: false, error: "이 봇은 답하는 중에 말을 더할 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
@@ -623,7 +645,7 @@ export class NativeBotAdapter implements BotAdapter {
 
   async chatStop(request: BotChatSyncRequest): Promise<{ stopped: boolean }> {
     const runId = typeof request.externalRef?.runId === "string" ? request.externalRef.runId : null;
-    return { stopped: runId ? this.runner.stop(runId) : false };
+    return { stopped: runId ? await this.runner.stopChat(runId) : false };
   }
 
   onChatSettled(listener: (threadId: string) => void): () => void {

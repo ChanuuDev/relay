@@ -14,12 +14,16 @@ export const ERRORS_KEPT = 5;
 export const DENIALS_KEPT = 20;
 const RECENT_NOTE_SIZE = 250_000;
 export const DETAIL_TEXT = 160;
+/** 사용자가 쓴 문장과 섞이지 않는 지킴이 전용 제어 줄. */
+export const GOAL_STOP = '{"type":"relay.goal.stop"}';
+export const GOAL_PAUSE = '{"type":"relay.goal.pause"}';
 
 export const clip = (value: string, max: number) => { const chars = Array.from(value); return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value; };
 export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 
 /** 줄을 읽어 쌓는 진행 상태. */
 export type EngineProgress = {
+  goal?: ChatActivity["goal"];
   lastPlan?: string;
   taskTitles?: Map<string, string>;
   subagents?: ChatSubagent[];
@@ -254,6 +258,7 @@ export function responseImages(state: EngineState, ids: unknown) {
 export function restart(state: EngineState, event: Record<string, unknown>): boolean {
   if (event.type !== "relay_retry") return false;
   const fresh = createEngineState().progress;
+  if (state.progress.goal) fresh.goal = { objective: state.progress.goal.objective, status: "starting" };
   fresh.restarted = true;
   fresh.sessionId = textOf(event.session_id);
   fresh.lines = state.progress.lines;
@@ -478,8 +483,11 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     ...(progress.turns !== null ? { turns: progress.turns } : {}), ...(progress.costUsd !== null ? { costUsd: progress.costUsd } : {}),
     ...(progress.durationMs !== null ? { durationMs: progress.durationMs } : {}), ...(progress.model ? { model: progress.model } : {}),
   };
+  const goal = progress.goal;
   return {
     tools: progress.tools,
+    ...(goal ? { goal: options.final && (goal.status === "active" || goal.status === "starting")
+      ? { ...goal, status: failed ? "stopped" as const : "ended" as const } : { ...goal } } : {}),
     ...(progress.subagents?.length ? { subagents: subagentSnapshots(progress.subagents, Boolean(options.final || options.queued)) } : {}),
     ...(progress.lastTool ? { lastTool: progress.lastTool } : {}),
     notes: notes.slice(-NOTES_KEPT),

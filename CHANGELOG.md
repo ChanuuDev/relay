@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.48.0 (2027-01-02)
+
+- 채팅에서 `/goal`로 Codex·Claude Code·Antigravity의 목표 실행을 시작하고, 입력창 위에서 목표를 확인하거나 중단할 수 있습니다.
+- Codex가 목표를 계속 수행할 때 첫 답변에서 연결이 끊기던 문제를 고쳤습니다. `/goal pause`로 일시정지하고 `/goal resume`으로 이어갈 수 있습니다.
+
 ## 3.47.1 (2027-01-01)
 
 - 채팅에서 빠지던 작업 계획, 검색어, 도구 요약, 자료 링크를 진행 과정에 표시합니다. 생성한 이미지와 답에 첨부한 이미지도 구분해서 볼 수 있습니다.

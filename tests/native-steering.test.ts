@@ -7,7 +7,7 @@ import { reduceAntigravity } from "../src/bots/native/antigravity.engine";
 import { reduceLine, userLine } from "../src/bots/native/claude.engine";
 import { codexLive } from "../src/bots/native/codex-live";
 import { reduceCodex } from "../src/bots/native/codex.engine";
-import { activityOf, createEngineState } from "../src/bots/native/progress";
+import { activityOf, createEngineState, GOAL_STOP } from "../src/bots/native/progress";
 import { OUT_FILE, RUN_FILE, runShim, type RunSpec } from "../src/bots/native/shim";
 import { cleanup, temporary } from "./helpers";
 
@@ -22,7 +22,7 @@ test("Claude 수동 컨텍스트 정리는 본문이 없는 성공 응답에도 
 });
 
 describe("Codex 실시간 스티어링 (codexLive)", () => {
-  function harness(sealLines: string[] = [], compact = false) {
+  function harness(sealLines: string[] = [], compact = false, objective?: string) {
     const stdin = new PassThrough();
     const stdout = new PassThrough();
     const sent: Array<Record<string, unknown>> = [];
@@ -38,6 +38,7 @@ describe("Codex 실시간 스티어링 (codexLive)", () => {
     const first = JSON.stringify({
       thread: { cwd: "C:/bot", approvalPolicy: "never", sandbox: "danger-full-access", ...(compact ? { threadId: "thr_1" } : {}) },
       compact,
+      ...(objective ? { goal: { action: "set", objective } } : {}),
       input: [{ type: "text", text: "첫 질문", text_elements: [] }],
     });
     const forward = codexLive(stdin, stdout, first, (event) => emitted.push(event), () => {
@@ -54,6 +55,43 @@ describe("Codex 실시간 스티어링 (codexLive)", () => {
     };
     return { stdin, stdout, sent, emitted, forward, reply, tick, startTurn, sealCalls: () => sealCalls };
   }
+
+  test("/goal 시작을 취소한 뒤에 등록 응답이 와도 첫 차례를 실행하지 않는다", async () => {
+    const h = harness([], false, "표 검토");
+    h.reply({ id: 1, result: {} });
+    h.reply({ id: 3, result: { thread: { id: "thr_1" } } });
+    await h.tick();
+    const set = h.sent.find(item => item.method === "thread/goal/set")!;
+    h.forward([GOAL_STOP]);
+    h.reply({ id: set.id, result: { goal: { threadId: "thr_1", status: "paused", objective: "표 검토" } } });
+    await h.tick();
+    const clear = h.sent.find(item => item.method === "thread/goal/clear")!;
+    h.reply({ id: clear.id, result: { cleared: true } });
+    await h.tick();
+    expect(h.sent.some(item => item.method === "turn/start")).toBe(false);
+    expect(h.emitted).toContainEqual({ type: "relay.goal", status: "cleared", objective: "표 검토" });
+    expect(h.sealCalls()).toBe(1);
+  });
+
+  test("/goal 후속 차례를 기다리는 동안 한도에 도달하면 확인된 상태를 남기고 닫는다", async () => {
+    const h = harness();
+    await h.startTurn();
+    const update = (status: string) => h.reply({ method: "thread/goal/updated", params: {
+      threadId: "thr_1", goal: { threadId: "thr_1", objective: "표 검토", status },
+    } });
+    update("active");
+    h.reply({ method: "turn/completed", params: { threadId: "thr_1", turn: { id: "trn_1", status: "completed" } } });
+    await h.tick();
+    const get = h.sent.find(item => item.method === "thread/goal/get")!;
+    h.reply({ id: get.id, result: { goal: { threadId: "thr_1", status: "active", objective: "표 검토" } } });
+    await h.tick();
+    expect(h.sealCalls()).toBe(0);
+    update("usageLimited");
+    await h.tick();
+    expect(h.emitted.at(-2)).toMatchObject({ item: { text: "목표(사용 한도 도달): 표 검토" } });
+    expect(h.emitted.at(-1)?.type).toBe("turn.completed");
+    expect(h.sealCalls()).toBe(1);
+  });
 
   test("공개 응답 · 계획, 검색어, 도구, 정리 알림과 마지막 글을 놓치거나 중복하지 않는다", async () => {
     const h = harness();

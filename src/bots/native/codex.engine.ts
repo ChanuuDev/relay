@@ -1,3 +1,4 @@
+import { CHAT_GOAL_STATUSES } from "@relay/core";
 import type { BotEngine, EngineTurn } from "./engines";
 import { codexContext } from "./codex-session";
 import { agentOf, appendStep } from "./subagents";
@@ -13,6 +14,7 @@ export function codexCommand(turn: EngineTurn) {
   const review = turn.ask && bot.level === "work";
   const approvalPolicy = review ? "on-request" : "never";
   const args = ["app-server", "-c", "project_doc_max_bytes=400000", "-c", `approval_policy="${approvalPolicy}"`];
+  if (turn.goal) args.push("--enable", "goals");
   if (review) args.push("-c", 'approvals_reviewer="user"');
   if (process.platform === "win32" && bot.level !== "full") args.push("-c", 'windows.sandbox="unelevated"');
   // 작업 디렉토리에서 띄우면 집 폴더가 작업 폴더가 아니게 된다. 기억을 적을 수 있게 집 폴더를 쓸 수 있는 자리에 더한다.
@@ -24,7 +26,7 @@ export function codexCommand(turn: EngineTurn) {
   };
   if (turn.resume && turn.text === "/compact") return { args, stdin: JSON.stringify({ thread, compact: true }) };
   const input = [{ type: "text", text: turn.text, text_elements: [] }, ...turn.attachments.flatMap(item => item.kind === "image" && item.path ? [{ type: "localImage", path: item.path }] : [])];
-  return { args, stdin: JSON.stringify({ thread, input, effort: bot.effort ?? undefined, mode: turn.mode }) };
+  return { args, stdin: JSON.stringify({ thread, input, effort: bot.effort ?? undefined, mode: turn.mode, goal: turn.goal }) };
 }
 
 const SHELL = /^(?:"[^"]*[\\/](?:pwsh|powershell|bash|sh|zsh)(?:\.exe)?"|\S*(?:pwsh|powershell|bash|sh|zsh)(?:\.exe)?)\s+(?:-NoProfile\s+)?(?:-Command|-lc|-c)\s+([\s\S]+)$/i;
@@ -83,6 +85,12 @@ export function reduceCodex(state: EngineState, line: string): void {
   };
 
   switch (event.type) {
+    case "relay.goal": {
+      const status = CHAT_GOAL_STATUSES.find(value => value === event.status);
+      const objective = textOf(event.objective) ?? progress.goal?.objective;
+      if (status && objective) progress.goal = { status, objective };
+      return;
+    }
     case "turn.plan":
       if (typeof event.text === "string") pushPlan(state, event.text);
       return;

@@ -47,17 +47,42 @@ async function claude(args: string[]) {
   };
   for await (const line of lines()) {
     if (line.type === "control_request" && line.request?.subtype === "initialize") emit({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models: [{ value: "default", displayName: "시험 봇", supportsEffort: false }], commands: [] } } });
+    else if (line.type === "control_request" && line.request?.subtype === "interrupt") emit({ type: "control_response", response: { subtype: "success", request_id: line.request_id } });
     else if (line.type === "control_request") emit({ type: "control_response", response: { subtype: "error", request_id: line.request_id, error: "시험 봇은 이 요청을 받지 않습니다." } });
     else if (line.type === "control_response") replies.get(line.response?.request_id)?.(line.response?.response);
-    else if (line.type === "user") { const said = String(line.message?.content?.[0]?.text ?? ""); turn = turn.then(() => say(said)); }
+    else if (line.type === "user") {
+      const blocks = line.message?.content, command = String(blocks?.at(-1)?.text ?? "");
+      if (command === "/goal clear") {
+        emit({ type: "result", subtype: "success", result: begun ? "Goal cleared: 시험 목표" : "No goal set", session_id: session });
+        return;
+      }
+      const goal = blocks?.length === 2 && command.startsWith("/goal ");
+      if (goal) emit({ type: "assistant", message: { model: "<synthetic>", content: [{ type: "text", text: "Goal set: " + command.slice(6) }] } });
+      turn = turn.then(() => say(goal ? command : String(blocks?.[0]?.text ?? "")));
+    }
   }
   await turn;
 }
 
 async function codex() {
   let threadId = "", turnId = "", turns = 0;
+  let goal: { threadId: string; objective: string; status: string } | null = null;
+  let startGoal: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   for await (const { id, method, params } of lines()) {
     if (method === "thread/start" || method === "thread/resume") { threadId = params?.threadId ?? crypto.randomUUID(); emit({ id, result: { thread: { id: threadId }, model: params?.model ?? MODEL } }); }
+    else if (method === "thread/goal/set") {
+      if (params.objective) goal = { threadId, objective: params.objective, status: params.status };
+      else if (goal) goal.status = params.status;
+      emit({ id, result: { goal } });
+      if (goal?.status === "active") { startGoal?.(); startGoal = undefined; }
+    }
+    else if (method === "thread/goal/get") emit({ id, result: { goal } });
+    else if (method === "thread/goal/clear") { emit({ id, result: { cleared: !!goal } }); goal = null; }
+    else if (method === "turn/interrupt") {
+      clearTimeout(timer);
+      emit({ id, result: {} });
+      emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "interrupted" } } });
+    }
     else if (method === "review/start") {
       turnId = `trial-${turns += 1}`;
       emit({ id, result: { turn: { id: turnId }, reviewThreadId: threadId } });
@@ -71,24 +96,27 @@ async function codex() {
       emit({ method: "item/completed", params: { threadId, turnId, item: { type: "contextCompaction" } } });
       emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
     } else if (method === "turn/start") {
-      const said = String(params?.input?.[0]?.text ?? ""), what = scene(said);
+      const said = goal?.objective ?? String(params?.input?.[0]?.text ?? ""), what = scene(said);
       turnId = `trial-${turns += 1}`;
       emit({ id, result: { turn: { id: turnId } } });
       const own = turnId;
-      void (async () => {
-        if (last(said).includes("#그림")) {
-          emit({ method: "turn/plan/updated", params: { threadId, turnId: own, plan: [{ step: "첨부 이미지 확인", status: "inProgress" }] } });
-          for (const [index, input] of params.input.entries()) if (input.type === "localImage") {
-            emit({ method: "item/completed", params: { threadId, turnId: own, item: { id: `view-${index}`, type: "imageView", path: input.path } } });
-          }
+      if (last(said).includes("#그림")) {
+        emit({ method: "turn/plan/updated", params: { threadId, turnId: own, plan: [{ step: "첨부 이미지 확인", status: "inProgress" }] } });
+        for (const [index, input] of params.input.entries()) if (input.type === "localImage") {
+          emit({ method: "item/completed", params: { threadId, turnId: own, item: { id: `view-${index}`, type: "imageView", path: input.path } } });
         }
-        if (what === "천천히") await sleep(LONG_MS);
+      }
+      const finish = () => {
+        if (goal) goal.status = what === "실패" ? "blocked" : "complete";
         const plan = params?.collaborationMode?.mode === "plan";
         const persistent = (params?.effort ?? params?.collaborationMode?.settings?.reasoning_effort) === "persistent";
         const mode = (plan ? " · 플랜 모드" : "") + (persistent ? " · 지속 모드" : "");
         if (what !== "실패") emit({ method: "item/completed", params: { threadId, turnId: own, item: { id: "trial_answer", type: plan ? "plan" : "agentMessage", text: answerOf(said, mode) } } });
         emit({ method: "turn/completed", params: { threadId, turn: { id: own, status: what === "실패" ? "failed" : "completed", ...(what === "실패" ? { error: { message: FAILED } } : {}) } } });
-      })();
+      };
+      const start = () => { if (what === "천천히") timer = setTimeout(finish, LONG_MS); else finish(); };
+      if (goal) startGoal = start;
+      else start();
     } else if (method === "turn/steer") emit({ id, result: { turnId } });
     else if (method === "config/read") emit({ id, result: { config: {} } });
     else if (method === "skills/list") emit({ id, result: { data: [] } });
@@ -115,7 +143,8 @@ async function antigravity(args: string[]) {
   }
   const step = (value: object) => emit({ event: "step_update", step_update: { conversation_id: id, ...value } });
   for await (const line of lines()) {
-    const said = String(line.message?.content?.[0]?.text ?? ""), what = scene(said);
+    const input = String(line.message?.content?.[0]?.text ?? "");
+    const said = input.startsWith("/goal ") ? input.split("\n\n")[0]! : input, what = scene(said);
     emit({ event: "init", conversation_id: id, init: { permission_mode: "request-review" } });
     step({ step_index: 0, state: "DONE", step_type: "user_input" });
     if (what === "천천히") await sleep(LONG_MS);

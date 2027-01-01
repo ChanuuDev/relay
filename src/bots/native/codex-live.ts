@@ -1,8 +1,8 @@
 import type { Readable, Writable } from "node:stream";
 import { createInterface, type Interface } from "node:readline";
-import { MAX_CHAT_ASK_QUESTIONS } from "@relay/core";
+import { MAX_CHAT_ASK_QUESTIONS, type ChatGoal, type ChatGoalCommand } from "@relay/core";
 import { answerText, askQuestion, type AskDesk, type AskReply, type RunAsks } from "./asks";
-import { isRecord, planText, textOf } from "./progress";
+import { GOAL_PAUSE, GOAL_STOP, isRecord, planText, textOf } from "./progress";
 import { codexAgents } from "./codex-agents";
 
 type Json = Record<string, unknown>;
@@ -19,6 +19,14 @@ export type CodexKeep = { opened?: CodexKept; onKeep: (kept: CodexKept) => void 
 const ASK_TEXT = 4_000;
 const NO_CARD = "(Relay 안내) 방금 연 질문은 이 화면에 띄울 수 없어 닫았습니다. 한 번에 한 문항, 하나만 고르는 질문만 띄울 수 있고 비밀 값은 받지 않습니다. 필요한 것은 답에 적어 일반 채팅으로 물어 주세요.";
 type SteerPayload = { text: string; images: string[] };
+
+const goalLabels = { active: "진행 중", paused: "일시정지", blocked: "진행 불가", usageLimited: "사용 한도 도달", budgetLimited: "목표 예산 도달", complete: "완료" };
+type CodexGoal = ChatGoal & { status: keyof typeof goalLabels };
+function goalOf(value: unknown, threadId: string): CodexGoal | null {
+  if (!isRecord(value) || value.threadId !== threadId || !textOf(value.objective) ||
+      typeof value.status !== "string" || !Object.hasOwn(goalLabels, value.status)) return null;
+  return { objective: String(value.objective), status: value.status as CodexGoal["status"] };
+}
 
 function parseSteer(line: string): SteerPayload | null {
   const trimmed = line.trim();
@@ -44,7 +52,7 @@ function parseSteer(line: string): SteerPayload | null {
  * 파일 변경과 추가 권한의 승인은 거절로 답한다.
  */
 export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks, keep?: CodexKeep, images?: import("./tool-images").ToolImages) {
-  const { thread, input, effort, inventory, compact, mode } = JSON.parse(first) as { thread: Json; input: Json[]; effort?: string; inventory?: import("./inventory-run").Checks; compact?: boolean; mode?: "plan" | "review" };
+  const { thread, input, effort, inventory, compact, mode, goal } = JSON.parse(first) as { thread: Json; input: Json[]; effort?: string; inventory?: import("./inventory-run").Checks; compact?: boolean; mode?: "plan" | "review"; goal?: ChatGoalCommand };
   const send = (message: Json) => stdin.write(JSON.stringify(message) + "\n");
   const opened = keep?.opened;
   let threadId = opened?.threadId ?? "", turnId = "", seq = opened?.seq ?? 10, finished = false, sealed = false;
@@ -53,9 +61,69 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
   let startId = 4;
   let compacted = false;
   let model = textOf(thread.model);
+  let currentGoal: CodexGoal | { status: "starting"; objective: string } | null =
+    goal?.action === "set" ? { status: "starting", objective: goal.objective } : null;
+  let prepared = false, betweenTurns = false, stopping: "pause" | "clear" | null = null;
+  const goalRequests = new Map<number, (result: Json) => void>();
+  const requestGoal = (method: "get" | "set" | "clear", params: Json, receive: (result: Json) => void) => {
+    const id = ++seq;
+    goalRequests.set(id, receive);
+    send({ id, method: "thread/goal/" + method, params: { threadId, ...(method === "get" ? {} : { origin: "user" }), ...params } });
+  };
+  const showGoal = (next: CodexGoal | null) => {
+    if (next?.status === currentGoal?.status && next?.objective === currentGoal?.objective) return;
+    const previous = currentGoal;
+    currentGoal = next;
+    emit({ type: "relay.goal", status: next?.status ?? "cleared", objective: next?.objective ?? previous?.objective });
+  };
+  const goalAnswer = (text: string) => {
+    emit({ type: "item.completed", item: { type: "agent_message", text } });
+    endTurn({ type: "turn.completed" });
+  };
+  const goalStatus = (value: CodexGoal) => `목표(${goalLabels[value.status]}): ${value.objective}`;
+  const activate = () => requestGoal("set", { status: "active" }, result => {
+    const value = goalOf(result.goal, threadId);
+    if (!value || value.status !== "active") return fail("Codex가 목표 실행을 확인하지 않았습니다.");
+    showGoal(value);
+  });
+  const prepareGoal = (command: ChatGoalCommand) => {
+    if (command.action === "set") {
+      // 유휴 스레드에 active로 등록하면 봇 지침·그림보다 먼저 자동 차례가 시작된다.
+      // 등록 성공을 먼저 확인하고, 첫 입력을 받은 그 차례에서만 실행을 켠다.
+      return requestGoal("set", { objective: command.objective, status: "paused" }, result => {
+        const value = goalOf(result.goal, threadId);
+        if (value?.status !== "paused" || value.objective !== command.objective) return fail("Codex에 목표를 등록하지 못했습니다.");
+        prepared = true;
+        verifyOrStart();
+      });
+    }
+    if (command.action === "clear") return requestGoal("clear", {}, result => {
+      if (typeof result.cleared !== "boolean") return fail("Codex의 목표 해제 결과를 확인하지 못했습니다.");
+      showGoal(null);
+      goalAnswer(result.cleared ? "목표를 해제했습니다." : "설정된 목표가 없습니다.");
+    });
+    requestGoal("get", {}, result => {
+      if (result.goal === null) return goalAnswer("설정된 목표가 없습니다.");
+      const value = goalOf(result.goal, threadId);
+      if (!value) return fail("Codex의 목표 상태를 확인하지 못했습니다.");
+      showGoal(value);
+      if (command.action === "resume" && value.status !== "complete") {
+        betweenTurns = true;
+        activate();
+      } else if (command.action === "pause" && value.status === "active") {
+        requestGoal("set", { status: "paused" }, response => {
+          const paused = goalOf(response.goal, threadId);
+          if (paused?.status !== "paused") return fail("목표를 일시정지하지 못했습니다.");
+          showGoal(paused);
+          goalAnswer(goalStatus(paused));
+        });
+      } else goalAnswer(goalStatus(value));
+    });
+  };
   const toVerify = [...(inventory?.off ?? []), ...(inventory?.on ?? [])];
-  const verifyOrStart = () => {
+  const verifyOrStart = (): void => {
     if (toVerify.length) send({ id: 7, method: "mcpServerStatus/list", params: { threadId, serverName: toVerify[0] } });
+    else if (goal && !prepared) prepareGoal(goal);
     else if (compact) send({ id: startId, method: "thread/compact/start", params: { threadId } });
     else if (mode === "review") {
       // 검토에도 봇 지침과 앞 대화, 검토할 범위를 포함한다. review/start는 그림을 받지 않는다.
@@ -130,7 +198,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     flushMissed();
     emit(event);
     // 답이 온전히 끝났고 놓친 말도 없으면 프로세스를 닫지 않고 넘긴다. 그 밖에는 늘 닫는다.
-    if (keep && event.type === "turn.completed" && !missed && !notes.size && !stdin.destroyed && !stdin.writableEnded) {
+    if (keep && !goal && !currentGoal && event.type === "turn.completed" && !missed && !notes.size && !stdin.destroyed && !stdin.writableEnded) {
       reader.off("line", onLine);
       reader.off("close", onClose);
       keep.onKeep({ reader, threadId, seq });
@@ -139,12 +207,38 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     stdin.end();
   };
   const fail = (message: string) => finish({ type: "turn.failed", error: { message } });
+  const endTurn = (event: Json) => {
+    flushMissed();
+    terminal = event;
+    if (!pending.size) finish(event);
+  };
+  const stopGoal = (action: "pause" | "clear") => {
+    if (stopping || finished || terminal || (!goal && !currentGoal)) return;
+    if (!threadId || (currentGoal?.status === "starting" && !prepared && !goalRequests.size))
+      return fail("목표를 시작하기 전에 중단했습니다.");
+    stopping = action;
+    // 등록·활성화·조회 응답이 중단과 엇갈려도 새 차례를 시작하거나 해제 결과를 덮어쓰지 않는다.
+    for (const id of goalRequests.keys()) notes.add(id);
+    goalRequests.clear();
+    requestGoal(action === "pause" ? "set" : "clear", action === "pause" ? { status: "paused" } : {}, result => {
+      const paused = goalOf(result.goal, threadId);
+      if (action === "pause" ? paused?.status !== "paused" : typeof result.cleared !== "boolean") return fail("목표 중단을 확인하지 못했습니다.");
+      showGoal(paused);
+      if (turnId) {
+        const id = ++seq;
+        notes.add(id);
+        send({ id, method: "turn/interrupt", params: { threadId, turnId } });
+      } else goalAnswer(paused ? goalStatus(paused) : "목표를 해제했습니다.");
+    });
+  };
   const forward = (lines: string[]) => {
     for (const line of lines) {
+      if (line === GOAL_STOP) { stopGoal("clear"); continue; }
+      if (line === GOAL_PAUSE) { stopGoal("pause"); continue; }
       const parsed = parseSteer(line);
       if (parsed) waiting.push(parsed);
     }
-    while (!compact && turnId && waiting.length && !finished && !terminal) {
+    while (!compact && turnId && waiting.length && !finished && !terminal && !stopping) {
       const next = waiting.shift()!;
       const id = ++seq;
       pending.add(id);
@@ -257,7 +351,25 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
     if (typeof id === "number" && id <= floor) return;
     if (typeof id === "number" && notes.delete(id)) return;
+    if (typeof id === "number" && goalRequests.has(id)) {
+      const receive = goalRequests.get(id)!;
+      goalRequests.delete(id);
+      if (isRecord(error)) return fail(`Codex 목표 요청이 거절되었습니다. ${textOf(error.message) ?? "CLI 지원 버전을 확인해 주세요."}`);
+      receive(result);
+      return;
+    }
     if (agents.receive(id, method, params, result)) return;
+    if (threadId && params.threadId === threadId && (method === "thread/goal/updated" || method === "thread/goal/cleared")) {
+      const value = goalOf(params.goal, threadId);
+      if (method === "thread/goal/updated" && !value) return;
+      if (currentGoal?.status === "starting" && value?.status === "paused") return;
+      showGoal(value);
+      if (betweenTurns && !stopping && !goalRequests.size && value?.status !== "active") {
+        if (value && value.status !== "complete") goalAnswer(goalStatus(value));
+        else endTurn({ type: "turn.completed" });
+      }
+      return;
+    }
     if (method === "serverRequest/resolved") {
       // 우리가 답한 요청도 이 알림으로 온다. 아직 열려 있는 물음만 app-server가 거둔 것이다.
       const askId = byRequest.get(requestKey(params.requestId));
@@ -303,6 +415,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     } else if (id === 3) {
       if (!isRecord(result.thread) || typeof result.thread.id !== "string") return fail("Codex 세션을 열지 못했습니다.");
       if (compact && result.thread.id !== thread.threadId) return fail("정리할 세션이 일치하지 않습니다.");
+      if (goal && thread.threadId && result.thread.id !== thread.threadId) return fail("목표를 관리할 세션이 일치하지 않습니다.");
       threadId = result.thread.id;
       model = textOf(result.model) ?? model;
       if (compact) flushMissed(); // 정리 차례에는 추가 입력을 받지 않는다.
@@ -325,12 +438,16 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       turnId = result.turn.id;
       agents.start(threadId, turnId, result.turn.startedAt);
       emit({ type: "turn.started" });
+      if (prepared && !stopping) activate();
       forward([]);
     } else if (typeof id === "number" && pending.delete(id)) {
       if (terminal && !pending.size) finish(terminal);
-    } else if (compact && threadId && params.threadId === threadId && !turnId && method === "turn/started" && isRecord(params.turn) && typeof params.turn.id === "string") {
+    } else if ((compact || betweenTurns) && threadId && params.threadId === threadId && !turnId && method === "turn/started" && isRecord(params.turn) && typeof params.turn.id === "string") {
       turnId = params.turn.id;
+      betweenTurns = false;
+      agents.start(threadId, turnId, params.turn.startedAt);
       emit({ type: "turn.started" });
+      forward([]);
     } else if (threadId && params.threadId === threadId && turnId) {
       if (method === "turn/completed" && isRecord(params.turn) && params.turn.id === turnId) {
         const items = Array.isArray(params.turn.items) ? params.turn.items.filter(isRecord) : [];
@@ -346,9 +463,27 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
           if (!compacted) return fail("컨텍스트 정리 완료를 확인하지 못했습니다.");
           emit({ type: "item.completed", item: { type: "agent_message", text: "컨텍스트를 정리했습니다." } });
         }
-        flushMissed();
-        terminal = params.turn.status === "completed" ? { type: "turn.completed" } : { type: "turn.failed", error: params.turn.error };
-        if (!pending.size) finish(terminal);
+        turnId = "";
+        if (stopping) {
+          if (!goalRequests.size) goalAnswer(currentGoal?.status === "paused" ? goalStatus(currentGoal) : "목표를 해제했습니다.");
+          return;
+        }
+        if (params.turn.status !== "completed") return endTurn({ type: "turn.failed", error: params.turn.error });
+        if (!compact && (currentGoal?.status === "active" || prepared || goal?.action === "resume")) {
+          // turn/completed는 한 차례의 끝이다. 목표가 살아 있으면 입력을 봉인하지 않고 다음 turn/started를 받는다.
+          betweenTurns = true;
+          requestGoal("get", {}, result => {
+            if (!betweenTurns || stopping) return;
+            const value = goalOf(result.goal, threadId);
+            if (!value && result.goal !== null) return fail("Codex의 목표 상태를 확인하지 못했습니다.");
+            showGoal(value);
+            if (value?.status === "active") return;
+            if (value && value.status !== "complete") return goalAnswer(goalStatus(value));
+            endTurn({ type: "turn.completed" });
+          });
+          return;
+        }
+        endTurn({ type: "turn.completed" });
       } else if (params.turnId === turnId && (method === "item/started" || method === "item/completed") && isRecord(params.item)) {
         relayItem(params.item, method === "item/completed");
       } else if (params.turnId === turnId && method === "turn/plan/updated") {

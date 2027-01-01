@@ -24,8 +24,37 @@ export type ChatCommand = {
 };
 export type ChatCommandsResponse = { schemaVersion: 1; items: ChatCommand[]; error?: string };
 
+export type ChatGoalCommand = { action: "set"; objective: string } | { action: "get" | "clear" | "pause" | "resume" };
+
+/** 사용자 본문 첫 단어만 명령이다. 과거 대화·첨부 안내·코드 예시에서 목표를 시작하지 않는다. */
+export function chatGoalCommand(text?: string): ChatGoalCommand | null {
+  const match = /^\/goal(?:\s+([\s\S]*))?$/i.exec(text?.trim() ?? "");
+  if (!match) return null;
+  const objective = match[1]?.trim() ?? "";
+  switch (objective.toLowerCase()) {
+    case "": case "status": case "get": return { action: "get" };
+    case "clear": case "stop": case "off": case "reset": case "none": case "cancel": return { action: "clear" };
+    case "pause": return { action: "pause" };
+    case "resume": return { action: "resume" };
+    default: return { action: "set", objective };
+  }
+}
+
+/** 입력창과 실행 PC가 같은 조건으로 거절해야 제어 문구가 새 목표로 잘못 등록되지 않는다. */
+export function chatGoalError(engine: NativeBotEngine, goal: ChatGoalCommand, hasAttachments: boolean): string | null {
+  if (goal.action === "set") {
+    return engine !== "antigravity" && Array.from(goal.objective).length > 4_000
+      ? "목표 조건은 4,000자까지 입력할 수 있습니다. 긴 참고 자료는 첨부해 주세요." : null;
+  }
+  if (hasAttachments) return "목표 제어 명령은 첨부 없이 보내 주세요.";
+  if (engine !== "codex" && (goal.action === "pause" || goal.action === "resume"))
+    return "이 에이전트는 목표 일시정지와 재개 명령을 지원하지 않습니다. /goal 뒤에 조건을 적어 다시 시작해 주세요.";
+  return null;
+}
+
 /** 터미널 UI 없이 채팅에서 실행할 수 있는 명령. */
 const COMMON: Omit<ChatCommand, "kind">[] = [
+  { name: "goal", hint: "[이룰 조건]", description: "적은 조건이 이루어질 때까지 멈추지 않고 이어서 일합니다" },
   { name: "model", hint: "[모델] [--reasoning=강도]", description: "이 채팅에서 쓸 모델을 고릅니다" },
   { name: "effort", aliases: ["reasoning"], hint: "[강도]", description: "현재 모델의 추론 강도를 고릅니다" },
   { name: "plan", hint: "[할 일]", description: "이번 요청은 플랜 모드에서 계획만 세웁니다" },

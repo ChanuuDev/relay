@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { CheckCircle2, ChevronRight, CircleAlert, CircleStop, LoaderCircle, Network, SquareTerminal, X } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleAlert, CircleStop, LoaderCircle, Network, SquareTerminal, Target, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import type { ChatMessage, ChatRoomMessage, ChatSubagent } from "@relay/core";
+import type { ChatGoal, ChatMessage, ChatRoomMessage, ChatSubagent } from "@relay/core";
 import { chatProgress } from "../../lib/chat-progress";
 import { enter, exit } from "../../lib/motion";
 import { usePresence } from "../../lib/presence";
@@ -95,6 +95,28 @@ export function SubagentLink({ message }: { message: ChatMessage }) {
 /** 입력창 윗변에서 솟고 그 뒤로 들어간다. 입력창을 넘지 않게 자르는 일은 .subagent-slot이 맡는다. */
 const rise = (slot: HTMLElement | null) => enter(slot?.firstElementChild, { y: slot?.offsetHeight });
 const sink = (slot: HTMLElement | null) => exit(slot?.firstElementChild, { y: slot?.offsetHeight });
+
+export function GoalBar({ goal, stopping, onStop }: { goal: ChatGoal | null; stopping: boolean; onStop: () => void }) {
+  const { box, value, leaving } = usePresence(goal, rise, sink);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => { if (!value) setExpanded(false); }, [value]);
+  if (!value) return null;
+  const label = value.status === "starting" ? "목표 준비 중" : "목표";
+  return <div ref={box} className="subagent-slot goal-slot" inert={leaving}>
+    <div className="chat-goal" role="group" aria-label="현재 목표" data-expanded={expanded}>
+      <div className="chat-goal-row">
+        <button type="button" className="chat-goal-title" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <Target aria-hidden="true" /><strong>{label}:</strong>
+          <span className="subagent-names">{value.objective}</span><ChevronRight aria-hidden="true" />
+        </button>
+        <button type="button" className="chat-goal-stop" disabled={stopping || leaving} aria-label="목표 중단" onClick={onStop}>
+          {stopping ? <LoaderCircle aria-hidden="true" /> : <CircleStop aria-hidden="true" />}{stopping ? "중단 중" : "중단"}
+        </button>
+      </div>
+      <div className="chat-goal-body" inert={!expanded}><div><p tabIndex={0}>{value.objective}</p></div></div>
+    </div>
+  </div>;
+}
 
 export function RoomAgentBar({ agents }: { agents: Agent[] }) {
   const { box, value, leaving } = usePresence(agents.length ? agents : null, rise, sink);

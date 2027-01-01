@@ -440,6 +440,7 @@ function ChatMain() {
   }
   const messages = view.kind === "thread" ? detail?.messages ?? [] : [];
   const working = thread?.state === "working";
+  const liveActivity = working ? messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity : null;
   const pending = thread?.pendingTurn ?? null;
   // 마지막으로 새 세션을 시작한 답부터가 지금 세션이다. 그 앞의 컨텍스트 크기는 다른 세션의 것이다.
   const session = canSwitch(thread) ? messages.slice(Math.max(0, messages.findLastIndex((message) => Boolean(message.switchedFrom || message.handoff)))) : messages;
@@ -454,7 +455,7 @@ function ChatMain() {
       <ChatStage key={`stage:${key}`} treeDrag={treeDrag} onTreeDrop={dropEntries} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
         <ChatNotice />
         <ChatAwayBar />
-        <ChatComposer editor={editor} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
+        <ChatComposer editor={editor} draftKey={key} botName={bot.name} working={working} open={Boolean(liveActivity?.open)} goal={liveActivity?.goal} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
           agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={context}>
           <SubagentBar messages={messages} />
         </ChatComposer>

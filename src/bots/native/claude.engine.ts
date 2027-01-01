@@ -107,8 +107,10 @@ const GUARDED = ["runs/**", ".claude/**", ".mcp.json"];
 const PLAN_TOOLS = ["EnterPlanMode", "ExitPlanMode"];
 
 /** 표준 입력으로 줄 사용자 말 한 줄(`--input-format stream-json`). */
-export function userLine(said: string, followUp = false): string {
+export function userLine(said: string, followUp = false, objective?: string): string {
   const content = [{ type: "text", text: said }];
+  // stream-json은 마지막 텍스트 블록에서 명령을 읽는다. 지침·첨부를 목표 조건(4,000자)에 섞지 않는다.
+  if (objective) content.push({ type: "text", text: `/goal ${objective}` });
   if (followUp) content.push({ type: "text", text: "(Relay Chat · 작업 중에 받은 추가 메시지입니다. 질문이 있으면 필요한 확인 직후 결과나 경로를 채팅 본문에 먼저 답하고 남은 작업을 계속하세요. 도구 출력은 사용자에게 답변으로 표시되지 않습니다.)" });
   return `${JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null })}\n`;
 }
@@ -211,6 +213,10 @@ export function reduceLine(state: EngineState, line: string): void {
   const progress = state.progress;
   progress.lines += 1;
   if (reduceAsk(state, event)) return;
+  if (type === "relay.goal.cleared" && progress.goal) {
+    progress.goal.status = "cleared";
+    return;
+  }
   const parent = textOf(event.parent_tool_use_id);
   if (parent && (type === "assistant" || type === "user" || type === "result")) {
     reduceChild(state, parent, event);
@@ -315,6 +321,11 @@ export function reduceLine(state: EngineState, line: string): void {
         if (!isRecord(block)) continue;
         if (block.type === "text") {
           const said = textOf(block.text)?.trim();
+          if (!own && progress.goal?.status === "starting" && said?.startsWith("Goal set:")) {
+            progress.goal.status = "active";
+            progress.accepted = true;
+            continue;
+          }
           if (said && !isChatNoReply(said)) pushNote(state, said, own);
           if (said && own) progress.accepted = true;
           if (said) progress.reply = said;
@@ -397,9 +408,9 @@ export const claudeEngine: BotEngine = {
   live: true,
   ownsSession: false,
   env: (bot) => bot.level === "full" && bot.projectPaths.length ? { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" } : undefined,
-  command: ({ bot, home, cwd, title, text, sessionId, resume, attachments, ask, question, files, mode, promptCommand }) => ({
+  command: ({ bot, home, cwd, title, text, sessionId, resume, attachments, ask, question, files, mode, promptCommand, goal }) => ({
     ...claudeCommand({ bot, home, ...(cwd ? { cwd } : {}), title, sessionId, resume, attachments, ask, question, settingsPath: files.settings, mcpPath: files.mcp, plan: mode === "plan" }),
-    stdin: userLine(promptCommand ? `/${promptCommand} ${text}` : text),
+    stdin: userLine(promptCommand ? `/${promptCommand} ${text}` : text, false, goal?.action === "set" ? goal.objective : undefined),
   }),
   reduce: reduceLine,
 };

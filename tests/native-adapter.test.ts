@@ -92,6 +92,100 @@ afterEach(async () => {
 });
 
 describe("Relay 봇 어댑터", () => {
+  test("/goal Claude Code는 안내와 조건을 별도 블록으로 전하고 중단 후 세션에서 해제한다", async () => {
+    const objective = "표지의 표기 검토 #slow";
+    const id = (await start("/goal " + objective)).thread.id;
+    await until(() => runOf(id).activity?.goal?.status === "active");
+    const run = runOf(id);
+    const content = JSON.parse(readFileSync(path.join(runner.dir(run), "in.txt"), "utf8")).message.content;
+    expect(content[0].text).toContain("[현재 실행]");
+    expect(content[0].text).not.toContain(objective);
+    expect(content.at(-1).text).toBe("/goal " + objective);
+    expect(run.activity?.goal).toEqual({ status: "active", objective });
+    await chat.stop(id);
+    expect(runOf(id)).toMatchObject({ state: "stopped", activity: { goal: { status: "cleared" } } });
+    await chat.send(id, { text: "일반 대화", attachments: [] });
+    await chat.settled(); await rested(id);
+    expect(runOf(id).resume).toBe(true);
+    expect(runOf(id).activity?.goal).toBeUndefined();
+  });
+
+  test("/goal 한도 회복을 기다리던 작업도 중단하면 목표가 남지 않는다", async () => {
+    const id = (await start("/goal 조건 확인 #limit")).thread.id;
+    await until(() => runOf(id).state === "queued" && runOf(id).activity?.rateLimit);
+    await chat.stop(id);
+    const run = runOf(id);
+    expect(run).toMatchObject({ state: "stopped", activity: { queued: false, goal: { status: "stopped" } } });
+    expect(run.activity?.rateLimit).toBeUndefined();
+  });
+
+  test("/goal 너무 긴 조건은 CLI에 일반 작업으로 넘기지 않는다", async () => {
+    const id = (await start("/goal " + "글".repeat(4_001))).thread.id;
+    await rested(id);
+    expect(chats.messages(id).at(-1)?.error).toContain("4,000자");
+    expect(store.latestForThread(id)).toBeNull();
+  });
+
+  test("/goal Codex는 첫 차례에서 멈추지 않고 자동 후속 차례에서 추가 입력과 완료를 받는다", async () => {
+    chat.close(); runner.close();
+    build({ turnMs: 30_000 }, { resolveCli: () => ({ path: process.execPath, prefix: [ENGINES] }), readVersion: async () => "9.8.7" });
+    bot = newBot({ name: "코덱스", engine: "codex", level: "full" });
+    const objective = "두 단계를 모두 확인";
+    const id = (await start("/goal " + objective)).thread.id;
+    await until(() => runOf(id).activity?.notes.includes("다음 단계 확인 중"));
+    const run = runOf(id);
+    expect(run).toMatchObject({ state: "running", limitMs: 0, activity: { goal: { status: "active", objective } } });
+    expect(run.activity?.notes).toContain("첫 단계만 마쳤습니다.");
+    await chat.send(id, { text: "마지막 확인", attachments: [] });
+    await rested(id);
+    expect(runOf(id)).toMatchObject({ state: "done", activity: { goal: { status: "complete" } } });
+    expect(runOf(id).reply).toContain("목표 확인 완료 · 마지막 확인");
+  });
+
+  test("/goal Codex는 중단과 일시정지를 구분하고 지원하지 않는 서버에 프롬프트를 보내지 않는다", async () => {
+    chat.close(); runner.close();
+    env.FAKE_AGENT_LOG = path.join(f.dir, "goal.log");
+    build({}, { resolveCli: () => ({ path: process.execPath, prefix: [ENGINES] }), readVersion: async () => "9.8.7" });
+    bot = newBot({ name: "코덱스", engine: "codex", level: "full" });
+    for (const action of ["clear", "pause"]) {
+      const id = (await start("/goal 두 단계 확인")).thread.id;
+      await until(() => runOf(id).activity?.notes.includes("다음 단계 확인 중"));
+      if (action === "clear") await chat.stop(id);
+      else await chat.send(id, { text: "/goal pause", attachments: [] });
+      await rested(id);
+      expect(runOf(id).activity?.goal?.status).toBe(action === "clear" ? "cleared" : "paused");
+    }
+    const id = (await start("/goal #unsupported")).thread.id;
+    await rested(id);
+    expect(runOf(id).state).toBe("failed");
+    expect(runOf(id).accepted).toBeFalsy();
+    expect(runOf(id).error).toContain("goals feature is disabled");
+    const log = readFileSync(env.FAKE_AGENT_LOG, "utf8");
+    expect(log.match(/^turn /gm)).toHaveLength(2);
+    expect(log).not.toContain("#unsupported");
+  }, 45_000);
+
+  test("/goal Antigravity는 ACP 설정에서도 명령이 맨 앞에 오며 중단된 목표는 다음 대화에서 이어지지 않는다", async () => {
+    chat.close(); runner.close();
+    build({}, { config: { antigravityTransport: "acp" }, resolveCli: () => ({ path: process.execPath, prefix: [ENGINES] }), readVersion: async () => "9.8.7" });
+    bot = newBot({ name: "안티그래비티", engine: "antigravity", level: "full" });
+    const id = (await start("처음 말")).thread.id;
+    await rested(id);
+    await chat.send(id, { text: "/goal 항목 점검 #slow", attachments: [] });
+    await chat.settled();
+    await until(() => runOf(id).activity?.goal?.status === "active");
+    expect(specOf(id).protocol).toBe("antigravity");
+    expect(specOf(id).attempts[0]!.args).toContain("--disable-slash-commands=false");
+    expect(saidIn(runOf(id))).toMatch(/^\/goal 항목 점검 #slow\n\n[\s\S]*\[현재 실행\]/);
+    await chat.stop(id);
+    expect(runOf(id).activity?.goal?.status).toBe("stopped");
+    await chat.send(id, { text: "이어서 새 질문", attachments: [] });
+    await chat.settled(); await rested(id);
+    expect(runOf(id).resume).toBe(false);
+    expect(specOf(id).protocol).toBe("antigravity-acp");
+    expect(runOf(id).activity?.goal).toBeUndefined();
+  });
+
   test("CLI가 없거나 꺼 두면 상태에 까닭이 보이고, 있으면 버전과 함께 봇 목록이 나온다", async () => {
     expect(await adapter.health()).toEqual({ ok: true, version: "2.1.341" });
     const off = newBot({ name: "쉬는 봇", enabled: false });

@@ -24,6 +24,7 @@ if (args[0] === "app-server") {
   let threadId = "", sandbox = "", said = "", cwd = "", model = "";
   // 한 프로세스가 여러 차례를 받을 수 있다(워밍). 차례마다 ID가 다르다.
   let turnId = "turn-live", turns = 0, previous = "";
+  let goal: { threadId: string; objective: string; status: string } | null = null;
   const log = (line: string) => { if (process.env.FAKE_AGENT_LOG) appendFileSync(process.env.FAKE_AGENT_LOG, `${line}\n`); };
   log(`start ${process.pid}`);
   if (process.env.CODEX_HOME && process.env.CODEX_HOME === process.env.CODEX_SQLITE_HOME &&
@@ -73,6 +74,40 @@ if (args[0] === "app-server") {
       model = params.model ?? "gpt-test";
       emit({ id, result: { thread: { id: threadId }, model } });
     }
+    if (request.method === "thread/goal/set") {
+      if (params.threadId !== threadId || params.origin !== "user" || !args.includes("goals")) fail("wrong goal scope");
+      if (params.objective === "#unsupported") { emit({ id, error: { message: "goals feature is disabled" } }); continue; }
+      if (typeof params.objective === "string") goal = { threadId, objective: params.objective, status: params.status };
+      else if (goal) goal.status = params.status;
+      else fail("missing goal");
+      emit({ id, result: { goal } });
+      emit({ method: "thread/goal/updated", params: { threadId, goal } });
+      if (params.status === "active") {
+        if (turns !== 1 || !said.includes("[현재 실행]") || said.includes("create_goal 도구")) fail("wrong goal start");
+        item({ id: "partial", type: "agentMessage", text: "첫 단계만 마쳤습니다." });
+        emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+      }
+    }
+    if (request.method === "thread/goal/get") {
+      emit({ id, result: { goal } });
+      if (goal?.status === "active" && turns === 1) {
+        turnId = "turn-auto"; turns++;
+        emit({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
+        emit({ method: "thread/goal/cleared", params: { threadId: "foreign" } });
+        item({ id: "auto", type: "agentMessage", text: "다음 단계 확인 중" });
+      }
+    }
+    if (request.method === "thread/goal/clear") {
+      if (params.threadId !== threadId || params.origin !== "user") fail("wrong clear");
+      goal = null;
+      emit({ id, result: { cleared: true } });
+      emit({ method: "thread/goal/cleared", params: { threadId } });
+    }
+    if (request.method === "turn/interrupt") {
+      if (params.turnId !== turnId || goal?.status === "active") fail("wrong interrupt");
+      emit({ id, result: {} });
+      emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "interrupted" } } });
+    }
     if (request.method === "review/start") {
       if (params.threadId !== threadId || params.delivery !== "inline" || !params.target.instructions.includes("[현재 요청]")) fail("wrong review");
       emit({ id, result: { turn: { id: turnId }, reviewThreadId: threadId } });
@@ -106,6 +141,7 @@ if (args[0] === "app-server") {
       const marker = process.env.RELAY_USER_HOME + "/refused";
       if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: model is not available"); } // 사용량 한도 오류는 실패가 아니라 기다렸다 다시 시작하므로(1.59.0), 받아들이기 전의 실패는 다른 오류로 낸다.
       emit({ id, result: { turn: { id: turnId } } });
+      if (goal) continue;
       if (late) emit(late);
       // 오류 출력은 답과 다른 관으로 가므로 답보다 늦게 닿을 수 있다. 실제 CLI처럼 일하는 중에 적고 답은 나중에 한다.
       if (said.includes("#stderr")) { process.stderr.write(`오류 출력 ${turns}\n`); await Bun.sleep(500); }
@@ -153,6 +189,14 @@ if (args[0] === "app-server") {
     }
     if (request.method === "turn/steer") {
       if (params.threadId !== threadId || params.expectedTurnId !== turnId) fail("wrong turn");
+      if (goal && turnId === "turn-auto") {
+        emit({ id, result: { turnId } });
+        goal.status = "complete";
+        emit({ method: "thread/goal/updated", params: { threadId, goal } });
+        item({ id: "verified", type: "agentMessage", text: "목표 확인 완료 · " + params.input[0].text });
+        emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+        continue;
+      }
       const waiting = heardOf(said).endsWith("#steer");
       const images = params.input
         .filter((item: { type?: string; path?: string }) => item.type === "localImage" && item.path)
@@ -337,6 +381,7 @@ if (value("--prompt-file")) {
   const step = (update: Record<string, unknown>) => emit({ event: "step_update", step_update: { conversation_id: id, ...update } });
   emit({ event: "init", conversation_id: id, init: { permission_mode: "request-review" } });
   step({ step_index: 0, state: "DONE", step_type: "user_input" });
+  if (said.startsWith("/goal ") && said.includes("#slow")) await Bun.sleep(60_000);
   const tool = { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "C:\\relay\\demo\\SOUL.md" } } };
   step({ step_index: 1, state: "ACTIVE", step_type: "tool", ...tool });
   step({ step_index: 1, state: "DONE", step_type: "tool", ...tool });

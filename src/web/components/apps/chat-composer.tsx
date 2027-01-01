@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { create } from "zustand";
 import { ArrowUp, FolderOpen, Square, TriangleAlert } from "lucide-react";
-import { chatBuiltin, chatCommandName, type ChatCommandKind, type NativeBotEffort, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatBotTarget, type ChatContext, type NativeBotEngine, type NativeBotLevel } from "@relay/core";
+import { chatBuiltin, chatCommandName, chatGoalCommand, chatGoalError, type ChatCommandKind, type ChatGoal, type NativeBotEffort, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatBotTarget, type ChatContext, type NativeBotEngine, type NativeBotLevel } from "@relay/core";
+import { GoalBar } from "./chat-subagents";
 import { touchScreen } from "../../lib/touch";
 import { draftKeyOf, useChat, type ChatAttachment, type ChatThread, type ChatTune } from "../../lib/chat";
 import { canConfigureBots, EFFORT_LABELS, effortsOf, errorText, modelsKey, NATIVE_ADAPTER, useNativeBots } from "../../lib/native-bots";
@@ -138,8 +139,9 @@ const noFocus = () => {};
  * open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다.
  * spaceId가 있으면 스페이스의 채팅이다. 질문마다 배치된 봇 가운데 하나를 골라 보낸다(relayBotId는 마지막으로 말을 맡긴 봇이고, 새 채팅에서는 고르기 전까지 null이다).
  */
-export function ChatComposer({ editor, draftKey, botName: _botName, working, open, thread, relayBotId, spaceId, agent, model, effort, context, unsure, children }: {
+export function ChatComposer({ editor, draftKey, botName: _botName, working, open, thread, relayBotId, spaceId, agent, model, effort, context, goal, unsure, children }: {
   children: ReactNode;
+  goal?: ChatGoal;
   editor: RefObject<ChatEditorHandle | null>; draftKey: string; botName: string; working: boolean; open: boolean; thread?: ChatThread; relayBotId: string | null; spaceId?: string | null; agent?: string; context?: ChatContext;
   /** 앞의 답이 어떻게 끝났는지 몰라, 확인하기 전에는 보낼 수 없다. */
   unsure: boolean;
@@ -161,6 +163,13 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
   const relayBot = useMemo(() => (ownBot && chosenEngine && chosenEngine !== ownBot.engine ? { ...ownBot, engine: chosenEngine, model: null, effort: null } : ownBot), [ownBot, chosenEngine]);
   const tune: ChatTune = target ? { model: target.model, effort: target.effort } : threadId ? { model, effort } : draftTune;
   const stoppable = Boolean(relayBotId);
+  const activeGoal = working && stoppable && (goal?.status === "active" || goal?.status === "starting") ? goal : null;
+  const [stopping, setStopping] = useState(false);
+  async function stop() {
+    if (!threadId || stopping) return;
+    setStopping(true);
+    try { await useChat.getState().stop(threadId); } finally { setStopping(false); }
+  }
   const posting = useChat((state) => state.posting);
   const attachments = useComposer((state) => state.attached[draftKey] ?? NONE);
   const uploading = useComposer((state) => state.uploading[draftKey] ?? 0);
@@ -325,6 +334,27 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
     const { name, argument } = command;
     const chat = useChat.getState();
     const replace = (value = "") => { setDismissed(null); rewrite({ text: value, caret: value.length }); };
+    if (name === "goal") {
+      const request = chatGoalCommand(message)!;
+      const error = chatGoalError(relayBot.engine, request, !!attachments.length);
+      if (error) return say(error);
+      if (request.action === "set") {
+        if (working) return say("진행 중인 답을 멈추거나 마친 뒤 새 목표를 보내 주세요.");
+        return post(message);
+      }
+      if (request.action === "get" && (working || !threadId || relayBot.engine === "antigravity")) {
+        replace();
+        return say(activeGoal ? `목표${activeGoal.status === "starting" ? " 준비 중" : ""}: ${activeGoal.objective}` : "진행 중인 목표가 없습니다.");
+      }
+      if (working && request.action === "clear") {
+        if (!activeGoal) return say("중단할 목표가 없습니다.");
+        replace();
+        return stop();
+      }
+      if (!threadId || relayBot.engine === "antigravity") return say("진행 중인 목표가 없습니다.");
+      if (working && (request.action !== "pause" || activeGoal?.status !== "active")) return say("진행 중인 목표만 일시정지할 수 있습니다.");
+      return post(message);
+    }
     if (working && !["status", "copy", "usage", "help", "skills", "mcp", "mention"].includes(name)) return say("답이 끝난 뒤 명령을 보내 주세요.");
     if (name === "model" || name === "effort" || name === "persistent") {
       const models = useNativeBots.getState().models[modelsKey(relayBot.engine, relayBot.peer?.id)];
@@ -470,6 +500,7 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
       <button type="button" className="chat-route-scope" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}>스페이스 설정</button>
     </div>}
     {route && threadId && <RouteStrip threadId={threadId} route={route} waiting={elsewhere} missing={missing} botName={pickedName} onClose={focusArea} />}
+    <GoalBar key={draftKey} goal={activeGoal} stopping={stopping} onStop={stop} />
     {children}
     {/* 위는 전체 폭의 본문, 아래는 도구다. 어떤 도구를 보이는지는 본문의 폭을 바꾸지 않는다. */}
     <div className="chat-input">
@@ -498,7 +529,7 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
           {working && ready && <button type="submit" className="chat-send" aria-label={queue ? "대기열에 보내기" : "말 더하기"} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
           {working && threadId
             ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}
-              onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
+              disabled={stopping} onClick={() => void stop()}><Square aria-hidden="true" /></button>
             : <button type="submit" className="chat-send" aria-label="보내기" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
         </div>
       </div>
