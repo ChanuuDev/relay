@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { HolidaysService } from "../src/holidays/holidays.service.js";
@@ -16,6 +16,8 @@ describe("원격 공휴일 공공 API 동기화", () => {
   let t: TestApp;
   const seen: string[] = [];
   beforeEach(async () => {
+    // 기동과 수동 동기화 모두 올해와 내년을 조회하므로 모의 API의 기준 연도에 맞춘다.
+    vi.setSystemTime(new Date("2026-10-01T12:00:00+09:00"));
     seen.length = 0;
     // 특일 정보 API 흉내: 2026년 10월에 실제에 없는 임시공휴일을 하나 더 준다. 다른 달은 비어 있다.
     upstream = createServer((request, response) => {
@@ -30,7 +32,11 @@ describe("원격 공휴일 공공 API 동기화", () => {
     await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
     t = await testApp({ holidayApiKey: "test-key", holidayApiUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/getRestDeInfo` });
   });
-  afterEach(async () => { await t.close(); await new Promise((resolve) => upstream.close(resolve)); });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await t.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  });
 
   test("즉시 동기화로 받아 저장하고, 받은 해는 그 자료로 답한다", async () => {
     const result = (await t.post("/api/v1/holidays/sync", {}).expect(200)).body;
